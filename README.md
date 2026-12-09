@@ -40,7 +40,9 @@ Run-HardenAudit.cmd -Pseudonymize         # names replaced, mapping kept on site
 <p align="center"><sub>The report is the same interface as
 <a href="https://github.com/karim852/HardenAudit-Linux">HardenAudit for Linux</a>: sidebar,
 findings with detail windows, CIS view, inventories, light and dark theme, print and CSV
-exports. Every CI run also builds the demo report as a downloadable artifact.</sub></p>
+exports, with subtle motion (count-up, sliding highlight, spring detail window) that switches off
+with the reader's <i>reduce motion</i> setting and when printing. Every CI run also builds the
+demo report as a downloadable artifact.</sub></p>
 
 ---
 

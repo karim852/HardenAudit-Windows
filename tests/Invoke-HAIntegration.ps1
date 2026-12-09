@@ -301,7 +301,12 @@ try {
             Else { Write-Warn "HA-1005: New-LocalUser -NoPassword did not clear PasswordRequired on this build (result: $($f.Result))" }
         }
         If ($seeded.Share)    { Assert-Finding $d 'HA-4001' 'High' $seed.Share 'seeded share writable by everyone' }
-        If ($seeded.Path)     { Assert-Finding $d 'HA-4102' 'High' $seeded.Path 'seeded writable PATH folder' }
+        If ($seeded.Path) {
+            # The finding text lists 12 folders at most ("+N more"): check the full NTFS inventory too.
+            $f4102 = Get-F $d 'HA-4102'
+            $inInv = @($d.inventory.ntfs | Where-Object { [string]$_.Path -eq $seeded.Path -and $_.BroadWrite -and [string]$_.Context -eq 'System PATH entry' }).Count -gt 0
+            Assert-True ($null -ne $f4102 -and [string]$f4102.Severity -eq 'High' -and ([string]$f4102.Result -like "*$($seeded.Path)*" -or $inInv)) "seeded writable PATH folder - HA-4102 High and the folder is reported (finding or NTFS inventory)"
+        }
         If ($seeded.Service)  {
             Assert-Finding $d 'HA-4101' 'High' $seeded.Service 'seeded writable service folder'
             Assert-Finding $d 'HA-4104' 'Medium' $seed.Service 'seeded unquoted service path'

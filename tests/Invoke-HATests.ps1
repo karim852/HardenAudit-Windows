@@ -25,9 +25,16 @@
 #>
 [CmdletBinding()]
 Param (
-    [string] $ScriptPath = (Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'Invoke-HardenAudit.ps1'),
+    [string] $ScriptPath,
     [switch] $KeepOutput
 )
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in param() defaults when run with -File:
+# resolve the default here, in the script body.
+If (-not $ScriptPath) {
+    $here = $PSScriptRoot
+    If (-not $here) { $here = Split-Path -Path $MyInvocation.MyCommand.Path -Parent }
+    $ScriptPath = Join-Path -Path (Split-Path -Path $here -Parent) -ChildPath 'Invoke-HardenAudit.ps1'
+}
 
 $Script:Pass = 0
 $Script:Fail = 0

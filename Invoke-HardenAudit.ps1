@@ -1567,6 +1567,7 @@ Function Get-HAFirewallInventory {
             Name = [string]$_.DisplayName; Action = [string]$_.Action; Profile = [string]$_.Profile; Group = [string](Get-HAProp $_ 'DisplayGroup')
             Protocol = $(If ($p) { [string]$p.Protocol } Else { 'Any' }); LocalPort = $(If ($p) { (@($p.LocalPort) | ForEach-Object { "$_" }) -join ',' } Else { 'Any' })
             Program = $(If ($a) { [string]$a.Program } Else { 'Any' }); Service = $(If ($s) { [string]$s.Service } Else { 'Any' })
+            Package = $(If ($a) { [string](Get-HAProp $a 'Package') } Else { '' })
             RemoteAddress = $(If ($r) { (@($r.RemoteAddress) | ForEach-Object { "$_" }) -join ',' } Else { 'Any' })
             Source = [string](Get-HAProp $_ 'PolicyStoreSourceType')
         }
@@ -2393,6 +2394,10 @@ Function Test-HAFirewallRuleMatch {
         If ($prog -eq 'System') { If ($Listener.PID -ne 4) { return $false } }
         ElseIf (-not $Listener.ProcessPath -or ([Environment]::ExpandEnvironmentVariables($prog) -ne [string]$Listener.ProcessPath)) { return $false }
     }
+    # Rules scoped to a Store app (AppX package SID, e.g. "Desktop App Web Viewer") only let that
+    # app's container through: they never open a port for a classic process.
+    $pkg = [string](Get-HAProp $Rule 'Package')
+    If ($pkg -and $pkg -notin @('Any', '*')) { return $false }
     $svc = [string]$Rule.Service
     If ($svc -notin @('Any', '', '*')) {
         If (-not (@(([string]$Listener.Services).Split(',') | ForEach-Object { $_.Trim() }) -contains $svc)) { return $false }
@@ -2956,7 +2961,10 @@ Function Test-HALogging {
             'Defender'    { $enabled = ([bool]$Inv.defender.Available -and $channelOn); $source = 'Microsoft Defender Antivirus ' + $(If ($Inv.defender.Available) { 'present' } Else { 'not present' }) }
         }
         $stat = $null; If ($statsByKey.ContainsKey("$($k.Log)|$($k.Id)")) { $stat = $statsByKey["$($k.Log)|$($k.Id)"] }
-        If ($stat) { $status = 'Collected' }
+        # The current setting wins: events seen earlier in the window do not mean new ones will be
+        # generated once the audit setting has been turned off.
+        If ($stat -and $enabled -eq $false -and $k.Req -ne 'Sysmon') { $source += ' - events seen earlier in the window, the setting has been turned off since' }
+        If ($stat -and -not ($enabled -eq $false -and $k.Req -ne 'Sysmon')) { $status = 'Collected' }
         ElseIf ($enabled -eq $true -and $sampled.ContainsKey($k.Log)) { $status = 'Enabled - none in window' }
         ElseIf ($enabled -eq $true) { $status = 'Enabled - not sampled' }
         ElseIf ($k.Req -eq 'Sysmon' -and -not $Inv.sysmonInstalled) { $status = 'Optional - Sysmon not installed' }
