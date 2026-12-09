@@ -1,8 +1,9 @@
-name: README GIF
+name: README GIF and demo
 
 # Builds the demo report (fictional data) on Windows, records docs/hardenaudit-report.gif in
-# Chrome and commits it, so the animation at the top of the README always shows the current
-# report. Runs when the report or the demo changes, or by hand from the Actions tab.
+# Chrome and commits both the GIF and the demo files (docs/demo: HTML, findings CSV, JSON), so
+# the README always shows the current report. Runs when the report or the demo changes, or by
+# hand from the Actions tab.
 on:
   push:
     branches: [main]
@@ -32,7 +33,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: demo-report-gif
-          path: ${{ runner.temp }}/demo/**/*.html
+          path: |
+            ${{ runner.temp }}/demo/**/*.html
+            ${{ runner.temp }}/demo/**/*_findings.csv
+            ${{ runner.temp }}/demo/**/*_data.json
           if-no-files-found: error
           retention-days: 3
 
@@ -57,12 +61,18 @@ jobs:
           report="$(find "$PWD/demo" -name '*.html' | head -n 1)"
           mkdir -p docs
           python tests/readme_gif.py "$report" docs/hardenaudit-report.gif
+          # demo files under stable names (fictional host WKS-CLIENT-A-01)
+          mkdir -p docs/demo
+          base="${report%.html}"
+          cp "$report"            docs/demo/hardenaudit_WKS-CLIENT-A-01_demo.html
+          cp "${base}_findings.csv" docs/demo/hardenaudit_WKS-CLIENT-A-01_demo_findings.csv
+          cp "${base}_data.json"    docs/demo/hardenaudit_WKS-CLIENT-A-01_demo_data.json
       - name: Commit it
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/hardenaudit-report.gif
+          git add docs/hardenaudit-report.gif docs/demo
           if git diff --cached --quiet; then echo "GIF unchanged"; exit 0; fi
-          git commit -m "README: update the report GIF [skip ci]"
+          git commit -m "README: update the report GIF and the demo files [skip ci]"
           git pull --rebase origin main
           git push origin HEAD:main

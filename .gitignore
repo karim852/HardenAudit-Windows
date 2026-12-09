@@ -8,3 +8,7 @@ _debug_work/
 *_lynis-report.dat
 demo/
 __pycache__/
+
+# ...except the fictional demo files
+!docs/demo/
+!docs/demo/**

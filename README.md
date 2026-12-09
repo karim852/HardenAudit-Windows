@@ -11,6 +11,7 @@
 <img src="https://img.shields.io/badge/Report-Offline_HTML-0ea5e9?style=flat-square">
 <img src="https://img.shields.io/badge/Install-Nothing-22c55e?style=flat-square">
 <a href="../../actions/workflows/ci.yml"><img src="../../actions/workflows/ci.yml/badge.svg"></a>
+<a href="docs/demo"><img src="https://img.shields.io/badge/Demo-Report-c8f04c?style=flat-square"></a>
 <img src="https://img.shields.io/badge/License-MIT-6b7280?style=flat-square">
 <a href="https://ko-fi.com/k0r1m"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=kofi&logoColor=white"></a>
 </p>
@@ -49,6 +50,7 @@ Run-HardenAudit.cmd -Pseudonymize         # names replaced, mapping kept on site
 
 - [Installation](#-installation)
 - [Running your first audit](#-running-your-first-audit)
+- [Demo report](#-demo-report)
 - [What is checked](#-what-is-checked)
 - [Event coverage](#-event-coverage)
 - [CIS Benchmark view](#-cis-benchmark-view)
@@ -120,6 +122,24 @@ HardenAudit-Windows\
 
 > **Only run it on hosts inside your authorized scope.** The outputs describe security
 > weaknesses of the host: handle them as confidential.
+
+---
+
+## 🎬 Demo report
+
+[`docs/demo/`](docs/demo) holds the report of a **fictional** workstation, `WKS-CLIENT-A-01` in the
+`client-a.local` domain, with the weaknesses `-Demo` plants on purpose: dormant and over-privileged
+accounts, weak password policy, VNC from a user folder, Python 2 and other end-of-life software,
+IIS pools running as LocalSystem, SQL Server and Redis exposed, privileged Docker containers.
+
+| File | Content |
+|---|---|
+| [`hardenaudit_WKS-CLIENT-A-01_demo.html`](docs/demo/hardenaudit_WKS-CLIENT-A-01_demo.html) | the report: download it and open it in a browser |
+| [`…_demo_findings.csv`](docs/demo/hardenaudit_WKS-CLIENT-A-01_demo_findings.csv) | the findings in audit format |
+| [`…_demo_data.json`](docs/demo/hardenaudit_WKS-CLIENT-A-01_demo_data.json) | the data behind it |
+
+Every name and address is invented. The files are rebuilt by CI (`readme-gif.yml`) whenever the
+report or the demo changes; locally: `.\Invoke-HardenAudit.ps1 -Demo -OutputPath .\demo`.
 
 ---
 
@@ -263,7 +283,7 @@ Two GitHub Actions workflows live in `.github/workflows/`:
 | Workflow | When | What it does |
 |---|---|---|
 | `ci.yml` | every push and pull request | unit tests and a real integration run on **Windows Server 2022 and 2025**, with **Windows PowerShell 5.1 and PowerShell 7**; builds the demo report and clicks through it in Chrome |
-| `readme-gif.yml` | report or demo changed | builds the demo report on Windows, records `docs/hardenaudit-report.gif` in Chrome and commits it |
+| `readme-gif.yml` | report or demo changed | builds the demo report on Windows, records `docs/hardenaudit-report.gif` in Chrome and commits it with the demo files of `docs/demo` |
 | `release.yml` | every `v*` tag, or by hand from the Actions tab | unit tests on both editions, checks the tag matches the script version, packages `HardenAudit-Windows-<version>.zip`, publishes the release with `SHA256SUMS.txt` and the notes from `CHANGELOG.md` |
 
 ```bash
