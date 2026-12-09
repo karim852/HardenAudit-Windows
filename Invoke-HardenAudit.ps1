@@ -3357,7 +3357,7 @@ Function Test-HAPasswordPolicy {
         -Reference $ref -Evidence 'secedit /export or GPO report showing the account policy; net accounts output.'
 
     # HA-1102 history and age
-    $weak = @(foreach ($s in 'Enforce password history', 'Maximum password age (days)', 'Minimum password age (days)') { $r = R $s; If ($r -and $r.Status -eq 'Weak') { Txt $r } })
+    $weak = @(foreach ($s in 'Enforce password history', 'Maximum password age (days)', 'Minimum password age (days)') { $r = Get-PwRow $s; If ($r -and $r.Status -eq 'Weak') { Txt $r } })
     Add-HAFinding -ID 'HA-1102' -Category $cat -Name 'Password history and age' -Severity $(If ($weak.Count) { 'Low' } Else { 'Passed' }) `
         -Result $(If ($weak.Count) { $weak -join '; ' } Else { 'History, maximum and minimum age as recommended' }) `
         -Recommended 'History 24 or more, maximum age 1-365 days, minimum age 1 day or more' `
@@ -3367,7 +3367,7 @@ Function Test-HAPasswordPolicy {
 
     # HA-1103 lockout
     $th = Get-PwRow 'Account lockout threshold'; $t = N $th.Value
-    $det = @(foreach ($s in 'Account lockout duration (minutes)', 'Reset account lockout counter after (minutes)', 'Allow Administrator account lockout') { $r = R $s; If ($r -and $r.Status -eq 'Weak') { Txt $r } })
+    $det = @(foreach ($s in 'Account lockout duration (minutes)', 'Reset account lockout counter after (minutes)', 'Allow Administrator account lockout') { $r = Get-PwRow $s; If ($r -and $r.Status -eq 'Weak') { Txt $r } })
     $sev = 'Passed'
     If ($null -eq $t) { $sev = 'Info' } ElseIf ($t -eq 0) { $sev = 'Medium' } ElseIf ($th.Status -eq 'Weak' -or $det.Count) { $sev = 'Low' }
     Add-HAFinding -ID 'HA-1103' -Category $cat -Name 'Account lockout policy' -Severity $sev -Result (@((Txt $th)) + $det -join '; ') `
