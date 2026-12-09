@@ -1567,7 +1567,7 @@ Function Get-HAFirewallInventory {
             Name = [string]$_.DisplayName; Action = [string]$_.Action; Profile = [string]$_.Profile; Group = [string](Get-HAProp $_ 'DisplayGroup')
             Protocol = $(If ($p) { [string]$p.Protocol } Else { 'Any' }); LocalPort = $(If ($p) { (@($p.LocalPort) | ForEach-Object { "$_" }) -join ',' } Else { 'Any' })
             Program = $(If ($a) { [string]$a.Program } Else { 'Any' }); Service = $(If ($s) { [string]$s.Service } Else { 'Any' })
-            Package = $(If ($a) { [string](Get-HAProp $a 'Package') } Else { '' })
+            Package = $(If ($a) { [string](Get-HAProp $a 'Package') } Else { '' }); Owner = [string](Get-HAProp $_ 'Owner')
             RemoteAddress = $(If ($r) { (@($r.RemoteAddress) | ForEach-Object { "$_" }) -join ',' } Else { 'Any' })
             Source = [string](Get-HAProp $_ 'PolicyStoreSourceType')
         }
@@ -2396,8 +2396,12 @@ Function Test-HAFirewallRuleMatch {
     }
     # Rules scoped to a Store app (AppX package SID, e.g. "Desktop App Web Viewer") only let that
     # app's container through: they never open a port for a classic process.
+    # Signals of such a rule: a package SID on the application filter, a per-user owner, or a
+    # display group that is a package resource string ("@{Microsoft.Win32WebViewHost...}").
     $pkg = [string](Get-HAProp $Rule 'Package')
     If ($pkg -and $pkg -notin @('Any', '*')) { return $false }
+    If ([string](Get-HAProp $Rule 'Owner')) { return $false }
+    If ([string](Get-HAProp $Rule 'Group') -like '@{*') { return $false }
     $svc = [string]$Rule.Service
     If ($svc -notin @('Any', '', '*')) {
         If (-not (@(([string]$Listener.Services).Split(',') | ForEach-Object { $_.Trim() }) -contains $svc)) { return $false }
