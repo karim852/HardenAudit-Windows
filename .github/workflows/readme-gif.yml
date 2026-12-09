@@ -1,0 +1,68 @@
+name: README GIF
+
+# Builds the demo report (fictional data) on Windows, records docs/hardenaudit-report.gif in
+# Chrome and commits it, so the animation at the top of the README always shows the current
+# report. Runs when the report or the demo changes, or by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+    paths:
+      - assets/report-template.html
+      - Invoke-HardenAudit.ps1
+      - tests/readme_gif.py
+      - .github/workflows/readme-gif.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-gif
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    name: Demo report
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the demo report (fictional data)
+        shell: pwsh
+        run: ./Invoke-HardenAudit.ps1 -Demo -OutputPath "$env:RUNNER_TEMP\demo"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-report-gif
+          path: ${{ runner.temp }}/demo/**/*.html
+          if-no-files-found: error
+          retention-days: 3
+
+  gif:
+    name: Record and commit the GIF
+    needs: demo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-report-gif
+          path: demo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record the GIF
+        run: |
+          python -m pip install -q playwright pillow
+          report="$(find "$PWD/demo" -name '*.html' | head -n 1)"
+          mkdir -p docs
+          python tests/readme_gif.py "$report" docs/hardenaudit-report.gif
+      - name: Commit it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/hardenaudit-report.gif
+          if git diff --cached --quiet; then echo "GIF unchanged"; exit 0; fi
+          git commit -m "README: update the report GIF [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

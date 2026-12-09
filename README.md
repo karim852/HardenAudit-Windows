@@ -15,6 +15,12 @@
 <a href="https://ko-fi.com/k0r1m"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=kofi&logoColor=white"></a>
 </p>
 
+<p align="center">
+  <img src="docs/hardenaudit-report.gif" alt="HardenAudit for Windows report" width="100%">
+  <br><sub>The demo report (fictional data): numbers count up, the highlight slides between views,
+  findings cascade in and the detail window springs open. Recorded by CI on every report change.</sub>
+</p>
+
 ---
 
 Point HardenAudit at a Windows workstation or server and it tells you how hard it really is:
@@ -36,13 +42,6 @@ Run-HardenAudit.cmd                       # double-click, accept the admin promp
 Run-HardenAudit.cmd -Pseudonymize         # names replaced, mapping kept on site
 .\Invoke-HardenAudit.ps1 -Demo -OutputPath .\demo   # fictional demo report
 ```
-
-<p align="center"><sub>The report is the same interface as
-<a href="https://github.com/karim852/HardenAudit-Linux">HardenAudit for Linux</a>: sidebar,
-findings with detail windows, CIS view, inventories, light and dark theme, print and CSV
-exports, with subtle motion (count-up, sliding highlight, spring detail window) that switches off
-with the reader's <i>reduce motion</i> setting and when printing. Every CI run also builds the
-demo report as a downloadable artifact.</sub></p>
 
 ---
 
@@ -264,6 +263,7 @@ Two GitHub Actions workflows live in `.github/workflows/`:
 | Workflow | When | What it does |
 |---|---|---|
 | `ci.yml` | every push and pull request | unit tests and a real integration run on **Windows Server 2022 and 2025**, with **Windows PowerShell 5.1 and PowerShell 7**; builds the demo report and clicks through it in Chrome |
+| `readme-gif.yml` | report or demo changed | builds the demo report on Windows, records `docs/hardenaudit-report.gif` in Chrome and commits it |
 | `release.yml` | every `v*` tag, or by hand from the Actions tab | unit tests on both editions, checks the tag matches the script version, packages `HardenAudit-Windows-<version>.zip`, publishes the release with `SHA256SUMS.txt` and the notes from `CHANGELOG.md` |
 
 ```bash
