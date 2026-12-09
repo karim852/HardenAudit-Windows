@@ -3339,12 +3339,12 @@ Function Test-HAPasswordPolicy {
         return
     }
     $rows = @(ConvertTo-HAPasswordSettings -Inv $Inv)
-    Function R($setting, $src = 'Effective local policy (secedit)') { return @($rows | Where-Object { $_.Setting -eq $setting -and $_.Source -eq $src }) | Select-Object -First 1 }
+    Function Get-PwRow($setting, $src = 'Effective local policy (secedit)') { return @($rows | Where-Object { $_.Setting -eq $setting -and $_.Source -eq $src }) | Select-Object -First 1 }
     Function Txt($r) { If ($r) { return "$($r.Setting): $($r.Value)" }; return '' }
     Function N($v) { $x = 0; If ([int]::TryParse([string]$v, [ref]$x)) { return $x }; return $null }
 
     # HA-1101 length / complexity
-    $len = R 'Minimum password length'; $cx = R 'Password must meet complexity requirements'
+    $len = Get-PwRow 'Minimum password length'; $cx = Get-PwRow 'Password must meet complexity requirements'
     $l = N $len.Value
     $sev = 'Passed'
     If ($null -eq $l) { $sev = 'Info' }
@@ -3366,7 +3366,7 @@ Function Test-HAPasswordPolicy {
         -Reference $ref -Evidence 'GPO report of the account policy.'
 
     # HA-1103 lockout
-    $th = R 'Account lockout threshold'; $t = N $th.Value
+    $th = Get-PwRow 'Account lockout threshold'; $t = N $th.Value
     $det = @(foreach ($s in 'Account lockout duration (minutes)', 'Reset account lockout counter after (minutes)', 'Allow Administrator account lockout') { $r = R $s; If ($r -and $r.Status -eq 'Weak') { Txt $r } })
     $sev = 'Passed'
     If ($null -eq $t) { $sev = 'Info' } ElseIf ($t -eq 0) { $sev = 'Medium' } ElseIf ($th.Status -eq 'Weak' -or $det.Count) { $sev = 'Low' }
@@ -3378,9 +3378,9 @@ Function Test-HAPasswordPolicy {
 
     # HA-1104 weak storage / legacy authentication
     $bad = @()
-    $r = R 'Store passwords using reversible encryption'; If ($r -and $r.Status -eq 'Weak') { $bad += 'reversible encryption enabled' }
-    $r = R 'Do not store LAN Manager hash (NoLMHash)' 'LSA (registry)'; If ($r -and $r.Status -eq 'Weak') { $bad += 'LM hashes stored (NoLMHash = 0)' }
-    $r = R 'Limit local use of blank passwords to console logon' 'LSA (registry)'; If ($r -and $r.Status -eq 'Weak') { $bad += 'blank passwords usable over the network' }
+    $r = Get-PwRow 'Store passwords using reversible encryption'; If ($r -and $r.Status -eq 'Weak') { $bad += 'reversible encryption enabled' }
+    $r = Get-PwRow 'Do not store LAN Manager hash (NoLMHash)' 'LSA (registry)'; If ($r -and $r.Status -eq 'Weak') { $bad += 'LM hashes stored (NoLMHash = 0)' }
+    $r = Get-PwRow 'Limit local use of blank passwords to console logon' 'LSA (registry)'; If ($r -and $r.Status -eq 'Weak') { $bad += 'blank passwords usable over the network' }
     $lm = N (Get-HAVal (Get-HAVal $Inv 'lsa') 'LmCompatibilityLevel')
     $sev = 'Passed'
     If ($bad.Count -or ($null -ne $lm -and $lm -lt 3)) { $sev = 'High' } ElseIf ($null -eq $lm -or $lm -lt 5) { $sev = 'Medium' }
