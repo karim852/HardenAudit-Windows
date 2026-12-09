@@ -1,0 +1,20 @@
+<!--
+  Windows Sandbox (Windows 10/11 Pro, Enterprise, Education): disposable VM of the HOST build.
+  1. Replace C:\Tools\HardenAudit with the folder where the package is extracted.
+  2. Double-click this file. The integration test runs at logon (seeded weaknesses are
+     destroyed with the sandbox) and writes results to <package>\results\sandbox.
+  Networking is disabled: nothing leaves the sandbox.
+-->
+<Configuration>
+  <Networking>Disable</Networking>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\Tools\HardenAudit</HostFolder>
+      <SandboxFolder>C:\HardenAudit</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "New-Item C:\HardenAudit\results -ItemType Directory -Force | Out-Null; &amp; C:\HardenAudit\tests\Invoke-HATests.ps1 *&gt; C:\HardenAudit\results\sandbox-unit.log; &amp; C:\HardenAudit\tests\Invoke-HAIntegration.ps1 -SeedWeaknesses -ConfirmDisposableMachine -OutputPath C:\HardenAudit\results\sandbox; Start-Process notepad.exe C:\HardenAudit\results\sandbox\summary.md"</Command>
+  </LogonCommand>
+</Configuration>

@@ -1,0 +1,78 @@
+name: Release
+
+# A tag such as v1.0.1 runs the unit tests, packages the tool and publishes a GitHub release
+# with the zip and SHA256SUMS.txt. "Run workflow" builds the package without releasing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests · ${{ matrix.shell }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (mocked cmdlets)
+        shell: ${{ matrix.shell }}
+        run: ./tests/Invoke-HATests.ps1
+
+  package:
+    name: Package and publish
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches the script version
+        id: ver
+        run: |
+          ver="$(sed -n "s/^\$Script:ToolVersion = '\(.*\)'/\1/p" Invoke-HardenAudit.ps1)"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "Script version: $ver"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$ver" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match ToolVersion $ver"; exit 1
+          fi
+
+      - name: Build the package
+        run: |
+          name="HardenAudit-Windows-${{ steps.ver.outputs.version }}"
+          mkdir -p "stage/$name" release
+          cp -R Invoke-HardenAudit.ps1 Start-HardenAudit.ps1 Run-HardenAudit.cmd HardeningKitty assets \
+                README.md CHANGELOG.md LICENSE "stage/$name/"
+          (cd stage && zip -qr -X "../release/$name.zip" "$name")
+          cd release && sha256sum ./*.zip | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="## ${{ steps.ver.outputs.version }}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          printf '\n---\nRun `Run-HardenAudit.cmd` as administrator, or see the README. Verify the download with `SHA256SUMS.txt`.\n' >> notes.md
+          cat notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: release/
+          retention-days: 30
+
+      - name: Create or complete the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release/* \
+              --title "HardenAudit for Windows $GITHUB_REF_NAME" \
+              --notes-file notes.md --verify-tag
+          fi

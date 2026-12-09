@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  HardenAudit report template.
+  SECURITY: this page is fully self-contained. It loads no external resource
+  (no CDN, no web font service), so opening a confidential report does not
+  leak the auditor's IP or the report URL to a third party.
+  All data strings are inserted with textContent (never innerHTML), because
+  some values (software names, share descriptions, process paths) come from
+  the audited host and could be attacker-controlled.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:">
+<title>HardenAudit report</title>
+<style>
+/*__FONT_FACE__*/
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --text: #1b1f24; --muted: #5d6673;
+  --border: #dde1e6; --accent: #0f4c81;
+  --sev-critical: #6a1b9a; --sev-high: #c62828; --sev-medium: #e67700; --sev-low: #1f6fb2;
+  --sev-info: #6b7280; --sev-passed: #2e7d32;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151a; --surface: #1a1e24; --surface-2: #222730; --text: #e6e9ee; --muted: #9aa3ae;
+    --border: #2e3440; --accent: #6aa9e0;
+    --sev-critical: #b47ad0; --sev-high: #ef6b6b; --sev-medium: #f0a040; --sev-low: #5aa5e6;
+    --sev-info: #9aa3ae; --sev-passed: #5cb860;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "DM Sans", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+}
+header.top {
+  background: var(--accent); color: #fff; padding: 20px 32px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center;
+}
+header.top h1 { margin: 0; font-size: 22px; font-weight: 700; }
+header.top .sub { opacity: .85; font-size: 13px; }
+.conf { background: #fff; color: var(--sev-high); font-weight: 700; padding: 4px 10px; border-radius: 4px; font-size: 12px; letter-spacing: .08em; }
+nav.tabs { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; padding: 0 24px; }
+nav.tabs button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; padding: 12px 14px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 700; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px; }
+section.view { display: none; }
+section.view.active { display: block; }
+h2 { font-size: 18px; margin: 28px 0 12px; }
+h2:first-child { margin-top: 0; }
+h3 { font-size: 15px; margin: 22px 0 8px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.grid { display: grid; gap: 14px; }
+.grid.meta { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.grid.kpi { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.grid.scores { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.meta-item .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.meta-item .v { font-weight: 500; word-break: break-word; }
+.kpi .n { font-size: 28px; font-weight: 700; line-height: 1.1; }
+.kpi .l { color: var(--muted); font-size: 12px; }
+.score .big { font-size: 44px; font-weight: 700; line-height: 1; }
+.score .rating { font-weight: 700; margin-top: 4px; }
+.score .formula { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); margin-top: 12px; }
+.stack span { display: block; height: 100%; }
+.badge { display: inline-block; min-width: 64px; text-align: center; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #fff; }
+.sev-Critical { background: var(--sev-critical); } .sev-High { background: var(--sev-high); }
+.sev-Medium { background: var(--sev-medium); } .sev-Low { background: var(--sev-low); }
+.sev-Info { background: var(--sev-info); } .sev-Passed { background: var(--sev-passed); }
+.txt-Critical { color: var(--sev-critical); } .txt-High { color: var(--sev-high); } .txt-Medium { color: var(--sev-medium); }
+.txt-Low { color: var(--sev-low); } .txt-Info { color: var(--sev-info); } .txt-Passed { color: var(--sev-passed); }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
+.toolbar input[type=search], .toolbar select { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 220px; }
+.chip { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.chip.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.count { color: var(--muted); font-size: 12px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { background: var(--surface-2); font-weight: 700; position: sticky; top: 0; cursor: pointer; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+td.mono, .mono { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12px; word-break: break-all; }
+details.finding { background: var(--surface); border: 1px solid var(--border); border-left-width: 5px; border-radius: 6px; margin-bottom: 8px; }
+details.finding > summary { list-style: none; cursor: pointer; padding: 10px 14px; display: grid; grid-template-columns: 90px 64px 1fr auto; gap: 12px; align-items: center; }
+details.finding > summary::-webkit-details-marker { display: none; }
+details.finding .cat { color: var(--muted); font-size: 12px; white-space: nowrap; }
+details.finding .body { padding: 4px 14px 14px; display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; border-top: 1px solid var(--border); }
+details.finding .body .k { color: var(--muted); font-weight: 700; font-size: 12px; text-transform: uppercase; padding-top: 8px; }
+details.finding .body .v { padding-top: 8px; white-space: pre-wrap; word-break: break-word; }
+.bl-Critical { border-left-color: var(--sev-critical); } .bl-High { border-left-color: var(--sev-high); } .bl-Medium { border-left-color: var(--sev-medium); }
+.bl-Low { border-left-color: var(--sev-low); } .bl-Info { border-left-color: var(--sev-info); } .bl-Passed { border-left-color: var(--sev-passed); }
+.note { background: var(--surface-2); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+.warn { border-left-color: var(--sev-medium); }
+.empty { color: var(--muted); font-style: italic; padding: 12px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+footer { color: var(--muted); font-size: 12px; text-align: center; padding: 24px; }
+@media (max-width: 700px) {
+  details.finding > summary { grid-template-columns: 70px 1fr; }
+  details.finding .cat, details.finding .res { display: none; }
+  details.finding .body { grid-template-columns: 1fr; }
+  main { padding: 14px; }
+}
+@media print {
+  nav.tabs, .toolbar, .subtabs { display: none !important; }
+  section.view, .inv-block { display: block !important; }
+  body { background: #fff; }
+  header.top { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .badge, .stack span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  th { position: static; }
+  section.view { page-break-before: always; }
+  section.view:first-of-type { page-break-before: auto; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>HardenAudit &ndash; Windows security assessment</h1>
+    <div class="sub" id="hdr-sub"></div>
+  </div>
+  <span class="conf">CONFIDENTIAL</span>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-view="summary" class="active">Summary</button>
+  <button data-view="findings">Findings</button>
+  <button data-view="hk">HardeningKitty baseline</button>
+  <button data-view="cis">CIS Benchmark</button>
+  <button data-view="system">System</button>
+  <button data-view="accounts">Accounts</button>
+  <button data-view="ports">Open ports</button>
+  <button data-view="software">Software</button>
+  <button data-view="updates">Updates</button>
+  <button data-view="shares">Shares &amp; NTFS</button>
+  <button data-view="logging">Logging &amp; detection</button>
+  <button data-view="method">Method &amp; limits</button>
+</nav>
+<main>
+  <section class="view active" id="view-summary"></section>
+  <section class="view" id="view-findings"></section>
+  <section class="view" id="view-hk"></section>
+  <section class="view" id="view-cis"></section>
+  <section class="view" id="view-system"></section>
+  <section class="view" id="view-accounts"></section>
+  <section class="view" id="view-ports"></section>
+  <section class="view" id="view-software"></section>
+  <section class="view" id="view-updates"></section>
+  <section class="view" id="view-shares"></section>
+  <section class="view" id="view-logging"></section>
+  <section class="view" id="view-method"></section>
+</main>
+<footer id="footer"></footer>
+
+<script id="report-data" type="application/json">/*__REPORT_DATA__*/</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("report-data").textContent);
+  var SEV_ORDER = ["Critical", "High", "Medium", "Low", "Info", "Passed"];
+  // HardeningKitty scoring: Passed 4, Low 2, Medium 1, High 0. Critical counts as 0. Info is excluded.
+  var POINTS = { Passed: 4, Low: 2, Medium: 1, High: 0, Critical: 0 };
+
+  // ---------- small DOM helpers (textContent only, never innerHTML with data) ----------
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    if (attrs) { for (var k in attrs) { if (k === "class") e.className = attrs[k]; else if (k === "text") e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); } }
+    (children || []).forEach(function (c) { if (c == null) return; e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function str(v) {
+    if (v === null || v === undefined) return "";
+    if (Array.isArray(v)) return v.join(", ");
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    return String(v);
+  }
+  function asArray(v) {
+    if (v == null) return [];
+    if (Array.isArray(v)) return v;
+    // Windows PowerShell 5.1 can serialize arrays as {"value":[...],"Count":n}
+    if (typeof v === "object" && Array.isArray(v.value) && Object.keys(v).length <= 2) return v.value;
+    return [v];
+  }
+  function badge(sev) { return el("span", { "class": "badge sev-" + sev, text: sev }); }
+  function sevRank(s) { var i = SEV_ORDER.indexOf(s); return i < 0 ? 99 : i; }
+
+  function computeScore(rows, sevKey) {
+    var earned = 0, max = 0, counts = { Critical: 0, High: 0, Medium: 0, Low: 0, Info: 0, Passed: 0 };
+    rows.forEach(function (r) {
+      var s = sevKey(r);
+      if (counts[s] === undefined) return;
+      counts[s]++;
+      if (s === "Info") return;
+      earned += POINTS[s]; max += 4;
+    });
+    var score = max ? (earned / max) * 5 + 1 : null;
+    return { score: score, counts: counts, earned: earned, max: max };
+  }
+  function rating(score) {
+    if (score === null) return "n/a";
+    var r = Math.floor(score);
+    return { 6: "Excellent", 5: "Good", 4: "Sufficient", 3: "Insufficient", 2: "Insufficient", 1: "Insufficient" }[r] || "n/a";
+  }
+  function stackBar(counts) {
+    var total = 0; SEV_ORDER.forEach(function (s) { total += counts[s] || 0; });
+    var bar = el("div", { "class": "stack", title: "Distribution by severity" });
+    SEV_ORDER.forEach(function (s) {
+      if (!counts[s]) return;
+      var sp = el("span", { "class": "sev-" + s, title: s + ": " + counts[s] });
+      sp.style.width = (counts[s] / total * 100) + "%";
+      bar.appendChild(sp);
+    });
+    return bar;
+  }
+
+  // ---------- generic searchable / sortable table ----------
+  function dataTable(columns, rows, opts) {
+    opts = opts || {};
+    var wrap = el("div");
+    var toolbar = el("div", { "class": "toolbar" });
+    var search = el("input", { type: "search", placeholder: "Filter..." });
+    var count = el("span", { "class": "count" });
+    toolbar.appendChild(search); toolbar.appendChild(count);
+    if (opts.extraToolbar) opts.extraToolbar.forEach(function (x) { toolbar.appendChild(x); });
+    if (opts.csvName) {
+      var exp = el("button", { "class": "chip", text: "Export CSV" });
+      exp.addEventListener("click", function () {
+        var cols = columns.filter(function (c) { return !c.noExport; });
+        var esc = function (x) { x = str(x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+        var lines = [cols.map(function (c) { return esc(c.title); }).join(";")];
+        rows.filter(function (r) { return !opts.rowFilter || opts.rowFilter(r); }).forEach(function (r) { lines.push(cols.map(function (c) { return esc(r[c.key]); }).join(";")); });
+        var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+        var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = opts.csvName; document.body.appendChild(a); a.click(); a.remove();
+      });
+      toolbar.appendChild(exp);
+    }
+    var tw = el("div", { "class": "table-wrap" });
+    var table = el("table");
+    var thead = el("thead"), tbody = el("tbody");
+    var sortKey = null, sortDir = 1;
+    var trh = el("tr");
+    columns.forEach(function (c) {
+      var th = el("th", { text: c.title });
+      th.addEventListener("click", function () { if (sortKey === c.key) sortDir = -sortDir; else { sortKey = c.key; sortDir = 1; } render(); });
+      trh.appendChild(th);
+    });
+    thead.appendChild(trh); table.appendChild(thead); table.appendChild(tbody); tw.appendChild(table);
+    wrap.appendChild(toolbar); wrap.appendChild(tw);
+    function render() {
+      var q = search.value.trim().toLowerCase();
+      var list = rows.filter(function (r) {
+        if (opts.rowFilter && !opts.rowFilter(r)) return false;
+        if (!q) return true;
+        return columns.some(function (c) { return str(r[c.key]).toLowerCase().indexOf(q) >= 0; });
+      });
+      if (sortKey) {
+        list = list.slice().sort(function (a, b) {
+          var col = columns.filter(function (c) { return c.key === sortKey; })[0];
+          var x = col && col.sortVal ? col.sortVal(a) : str(a[sortKey]);
+          var y = col && col.sortVal ? col.sortVal(b) : str(b[sortKey]);
+          if (typeof x === "number" && typeof y === "number") return (x - y) * sortDir;
+          return String(x).localeCompare(String(y), undefined, { numeric: true }) * sortDir;
+        });
+      }
+      tbody.textContent = "";
+      if (!list.length) {
+        var td = el("td", { "class": "empty", text: "No data." }); td.colSpan = columns.length;
+        tbody.appendChild(el("tr", null, [td]));
+      }
+      list.forEach(function (r) {
+        var tr = el("tr");
+        columns.forEach(function (c) {
+          var cls = (c.mono ? "mono " : "") + (c.nowrap ? "nowrap" : "");
+          var td = el("td", cls ? { "class": cls } : null);
+          if (c.render) { var x = c.render(r); if (x) td.appendChild(typeof x === "string" ? document.createTextNode(x) : x); }
+          else td.textContent = str(r[c.key]);
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      count.textContent = list.length + " / " + rows.length + " rows";
+    }
+    search.addEventListener("input", render);
+    wrap.refresh = render;
+    render();
+    return wrap;
+  }
+
+  // ---------- header / meta ----------
+  var M = D.meta || {};
+  document.getElementById("hdr-sub").textContent =
+    (M.hostname || "?") + " \u2022 " + (M.os || "") + " \u2022 generated " + (M.generated || "");
+  document.title = "HardenAudit - " + (M.hostname || "report");
+
+  var findings = asArray(D.findings);
+  var plus = computeScore(findings, function (f) { return f.Severity; });
+  var hkRows = D.hk && D.hk.available ? asArray(D.hk.rows) : [];
+  // HardeningKitty's score is never recomputed here: it is taken as produced by HardeningKitty
+  // (its own score line) or by the identical formula in the script (imported report).
+  var hk = computeScore(hkRows, function (r) { return r.TestResult === "Passed" ? "Passed" : (r.SeverityFinding || r.Severity); });
+  if (D.hk && D.hk.score !== null && D.hk.score !== undefined) hk.score = Number(D.hk.score);
+
+  // ---------- SUMMARY ----------
+  (function () {
+    var v = document.getElementById("view-summary");
+    v.appendChild(el("h2", { text: "Context" }));
+    var meta = el("div", { "class": "grid meta" });
+    [["Host", M.hostname], ["Domain / workgroup", M.domain], ["Domain role", M.domainRole], ["Operating system", M.os],
+     ["Build", M.build], ["Run as administrator", M.isAdmin], ["Pseudonymized", M.pseudonymized], ["Generated", M.generated],
+     ["Stale account threshold", (M.staleDays || "") + " days"], ["Tool version", M.toolVersion]].forEach(function (p) {
+      meta.appendChild(el("div", { "class": "card meta-item" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })]));
+    });
+    v.appendChild(meta);
+    if (/test/i.test(String(M.toolVersion || ""))) v.appendChild(el("div", { "class": "note warn", text: "TEST VERSION (" + M.toolVersion + ") \u2014 results must be validated before being used in a client deliverable." }));
+    if (M.demo) v.appendChild(el("div", { "class": "note warn", text: "DEMONSTRATION REPORT — all data in this report is fictional (generated with -Demo)." }));
+    if (!M.isAdmin) v.appendChild(el("div", { "class": "note warn", text: "The collection did not run with administrative privileges. Several checks (Security log, audit policy, ACLs of system folders, processes of other users) are incomplete." }));
+    if (asArray(D.errors).length) v.appendChild(el("div", { "class": "note warn", text: asArray(D.errors).length + " collection error(s) occurred. See \u201cMethod & limits\u201d." }));
+
+    v.appendChild(el("h2", { text: "Scores" }));
+    var sc = el("div", { "class": "grid scores" });
+    function scoreCard(title, s, extra) {
+      var c = el("div", { "class": "card score" });
+      c.appendChild(el("div", { "class": "k", text: title }));
+      c.appendChild(el("div", { "class": "big", text: s.score === null ? "n/a" : s.score.toFixed(2) }));
+      c.appendChild(el("div", { "class": "rating", text: rating(s.score) }));
+      c.appendChild(stackBar(s.counts));
+      c.appendChild(el("div", { "class": "formula", text: extra || ("(" + s.earned + " / " + s.max + ") \u00d7 5 + 1 \u2014 Passed 4, Low 2, Medium 1, High/Critical 0, Info excluded") }));
+      return c;
+    }
+    var hkStats = D.hk && D.hk.stats ? D.hk.stats : null;
+    sc.appendChild(scoreCard("HardeningKitty baseline score (unchanged HardeningKitty method)", hk, hkRows.length ? ((D.hk.list ? "List: " + D.hk.list + " \u2014 " : "") + (hkStats ? ("Total checks " + hkStats.Total + " \u2014 Passed " + hkStats.Passed + ", Low " + hkStats.Low + ", Medium " + hkStats.Medium + ", High " + hkStats.High) : (hkRows.length + " checks")) + " \u2014 " + (D.hk.scoreSource || "")) : "HardeningKitty results were not included in this run."));
+    sc.appendChild(scoreCard("Extended checks score (HardenAudit, separate)", plus));
+    v.appendChild(sc);
+
+    v.appendChild(el("h2", { text: "Extended checks by severity" }));
+    var k = el("div", { "class": "grid kpi" });
+    SEV_ORDER.forEach(function (s) {
+      k.appendChild(el("div", { "class": "card kpi" }, [el("div", { "class": "n txt-" + s, text: String(plus.counts[s]) }), el("div", { "class": "l", text: s })]));
+    });
+    v.appendChild(k);
+
+    v.appendChild(el("h2", { text: "Extended checks by category" }));
+    var cats = {};
+    findings.forEach(function (f) { cats[f.Category] = cats[f.Category] || { Critical: 0, High: 0, Medium: 0, Low: 0, Info: 0, Passed: 0 }; cats[f.Category][f.Severity]++; });
+    var catRows = Object.keys(cats).map(function (c) { var o = { Category: c }; SEV_ORDER.forEach(function (s) { o[s] = cats[c][s]; }); o._c = cats[c]; return o; });
+    var cols = [{ key: "Category", title: "Category" }].concat(SEV_ORDER.map(function (s) { return { key: s, title: s, sortVal: function (r) { return r[s]; } }; }))
+      .concat([{ key: "_bar", title: "Distribution", render: function (r) { var b = stackBar(r._c); b.style.marginTop = "4px"; b.style.minWidth = "140px"; return b; } }]);
+    v.appendChild(dataTable(cols, catRows));
+
+    var top = findings.filter(function (f) { return f.Severity === "Critical" || f.Severity === "High"; });
+    v.appendChild(el("h2", { text: "Priority findings (Critical / High)" }));
+    if (!top.length) v.appendChild(el("div", { "class": "empty", text: "No Critical or High finding in the extended checks." }));
+    else v.appendChild(dataTable([
+      { key: "Severity", title: "Severity", nowrap: true, render: function (r) { return badge(r.Severity); }, sortVal: function (r) { return sevRank(r.Severity); } },
+      { key: "ID", title: "ID", nowrap: true }, { key: "Category", title: "Category" }, { key: "Name", title: "Finding" }, { key: "Result", title: "Result" }
+    ], top));
+  })();
+
+  // ---------- FINDINGS ----------
+  (function () {
+    var v = document.getElementById("view-findings");
+    v.appendChild(el("h2", { text: "Extended findings" }));
+    v.appendChild(el("p", { "class": "count", text: "Each finding follows the audit format: finding, risk, severity, recommendation, reference, expected evidence. Click a row to expand it." }));
+    var active = { Critical: true, High: true, Medium: true, Low: true, Info: false, Passed: false };
+    var toolbar = el("div", { "class": "toolbar" });
+    var search = el("input", { type: "search", placeholder: "Search findings..." });
+    var catSel = el("select");
+    catSel.appendChild(el("option", { value: "", text: "All categories" }));
+    Object.keys(findings.reduce(function (a, f) { a[f.Category] = 1; return a; }, {})).sort().forEach(function (c) { catSel.appendChild(el("option", { value: c, text: c })); });
+    toolbar.appendChild(search); toolbar.appendChild(catSel);
+    SEV_ORDER.forEach(function (s) {
+      var b = el("button", { "class": "chip" + (active[s] ? " on" : ""), text: s + " (" + plus.counts[s] + ")" });
+      b.addEventListener("click", function () { active[s] = !active[s]; b.classList.toggle("on"); render(); });
+      toolbar.appendChild(b);
+    });
+    var count = el("span", { "class": "count" });
+    toolbar.appendChild(count);
+    v.appendChild(toolbar);
+    var list = el("div");
+    v.appendChild(list);
+    function row(k, val) { return [el("div", { "class": "k", text: k }), el("div", { "class": "v", text: str(val) || "\u2014" })]; }
+    function render() {
+      var q = search.value.trim().toLowerCase();
+      var items = findings.filter(function (f) {
+        if (!active[f.Severity]) return false;
+        if (catSel.value && f.Category !== catSel.value) return false;
+        if (!q) return true;
+        return [f.ID, f.Name, f.Category, f.Result, f.Recommendation, f.Risk, f.Reference].some(function (x) { return str(x).toLowerCase().indexOf(q) >= 0; });
+      }).sort(function (a, b) { return sevRank(a.Severity) - sevRank(b.Severity) || String(a.ID).localeCompare(String(b.ID)); });
+      list.textContent = "";
+      items.forEach(function (f) {
+        var d = el("details", { "class": "finding bl-" + f.Severity });
+        d.appendChild(el("summary", null, [
+          el("span", { "class": "cat", text: f.ID }), badge(f.Severity),
+          el("span", { text: f.Name }), el("span", { "class": "cat", text: f.Category })
+        ]));
+        var body = el("div", { "class": "body" });
+        [["Finding (result)", f.Result], ["Expected", f.Recommended], ["Risk", f.Risk], ["Severity", f.Severity],
+         ["Recommendation", f.Recommendation], ["Reference", f.Reference], ["Expected evidence", f.Evidence], ["Details", f.Details]]
+          .forEach(function (p) { if (p[0] === "Details" && !p[1]) return; row(p[0], p[1]).forEach(function (x) { body.appendChild(x); }); });
+        d.appendChild(body);
+        list.appendChild(d);
+      });
+      if (!items.length) list.appendChild(el("div", { "class": "empty", text: "No finding matches the current filters." }));
+      count.textContent = items.length + " finding(s) shown";
+    }
+    search.addEventListener("input", render); catSel.addEventListener("change", render);
+    render();
+  })();
+
+  // ---------- HARDENINGKITTY ----------
+  (function () {
+    var v = document.getElementById("view-hk");
+    v.appendChild(el("h2", { text: "HardeningKitty baseline results" }));
+    if (!hkRows.length) {
+      v.appendChild(el("div", { "class": "note", text: "No HardeningKitty report was included. Run with -RunHardeningKitty, or pass an existing report with -HardeningKittyReport <file.csv>." }));
+      return;
+    }
+    v.appendChild(el("p", { "class": "count", text: (D.hk.list ? "Finding list: " + D.hk.list + ". " : "") + "Source file: " + (D.hk.source || "") }));
+    var showPassed = false;
+    var btn = el("button", { "class": "chip", text: "Show passed checks" });
+    var tbl = dataTable([
+      { key: "_sev", title: "Result", render: function (r) { return badge(r.TestResult === "Passed" ? "Passed" : (r.SeverityFinding || r.Severity)); }, sortVal: function (r) { return sevRank(r.TestResult === "Passed" ? "Passed" : (r.SeverityFinding || r.Severity)); } },
+      { key: "ID", title: "ID", sortVal: function (r) { return Number(r.ID) || 0; } }, { key: "Category", title: "Category" }, { key: "Name", title: "Check" },
+      { key: "Result", title: "Current value", mono: true }, { key: "Recommended", title: "Recommended", mono: true }
+    ], hkRows, { rowFilter: function (r) { return showPassed || r.TestResult !== "Passed"; }, extraToolbar: [btn] });
+    btn.addEventListener("click", function () { showPassed = !showPassed; btn.classList.toggle("on"); tbl.refresh(); });
+    v.appendChild(tbl);
+  })();
+
+
+  // ---------- INVENTORY HELPERS ----------
+  var I = D.inventory || {};
+  function invSection(viewId, blocks) {
+    var v = document.getElementById(viewId);
+    blocks.forEach(function (b) {
+      v.appendChild(el("h2", { text: b.title }));
+      if (b.note) v.appendChild(el("div", { "class": "note", text: b.note }));
+      v.appendChild(b.content);
+    });
+  }
+  function kvTable(items) {
+    var tw = el("div", { "class": "table-wrap" }), tb = el("table"), body = el("tbody");
+    tb.appendChild(el("thead", null, [el("tr", null, [el("th", { text: "Item" }), el("th", { text: "Value" })])]));
+    asArray(items).forEach(function (r) { body.appendChild(el("tr", null, [el("td", { text: str(r.Item), style: "width:34%" }), el("td", { text: str(r.Value) })])); });
+    if (!asArray(items).length) { var td = el("td", { "class": "empty", text: "Not collected." }); td.colSpan = 2; body.appendChild(el("tr", null, [td])); }
+    tb.appendChild(body); tw.appendChild(tb); return tw;
+  }
+  function relatedFindings(cat) {
+    var f = findings.filter(function (x) { return x.Category === cat && x.Severity !== "Passed" && x.Severity !== "Info"; });
+    var d = el("div");
+    if (!f.length) { d.appendChild(el("div", { "class": "note", text: "No open finding in this category." })); return d; }
+    d.appendChild(dataTable([
+      { key: "Severity", title: "Severity", nowrap: true, render: function (r) { return badge(r.Severity); }, sortVal: function (r) { return sevRank(r.Severity); } },
+      { key: "ID", title: "ID", nowrap: true }, { key: "Name", title: "Finding" }, { key: "Result", title: "Result" }
+    ], f));
+    return d;
+  }
+  function yesNo(v) { return v === true ? "Yes" : v === false ? "No" : str(v); }
+
+  invSection("view-accounts", [
+    { title: "Open findings", content: relatedFindings("Accounts") },
+    { title: "Members of the local Administrators group (S-1-5-32-544)", content: dataTable([
+      { key: "Name", title: "Member" }, { key: "ObjectClass", title: "Type" }, { key: "PrincipalSource", title: "Source" }, { key: "SID", title: "SID", mono: true }
+    ], asArray(I.admins)) },
+    { title: "Local user accounts", content: dataTable([
+      { key: "Name", title: "Account" }, { key: "Enabled", title: "Enabled", render: function (r) { return yesNo(r.Enabled); } },
+      { key: "IsAdmin", title: "Admin", render: function (r) { return yesNo(r.IsAdmin); } },
+      { key: "LastLogon", title: "Last logon" }, { key: "DaysSinceLogon", title: "Days inactive", sortVal: function (r) { return r.DaysSinceLogon == null ? 1e9 : r.DaysSinceLogon; } },
+      { key: "PasswordLastSet", title: "Password last set" }, { key: "PasswordNeverExpires", title: "Never expires", render: function (r) { return yesNo(r.PasswordNeverExpires); } },
+      { key: "PasswordRequired", title: "Password required", render: function (r) { return yesNo(r.PasswordRequired); } },
+      { key: "SID", title: "SID", mono: true }
+    ], asArray(I.accounts)), note: "Local accounts of this host. Domain-wide account hygiene (stale users, Kerberoastable accounts, delegation) is audited at Active Directory level, for example with PingCastle." }
+  ].concat(M.partOfDomain && I.domainHost ? (function () {
+    var DH = I.domainHost;
+    var mp = DH.machinePassword || {};
+    return [
+      { title: "User profiles stored on this host (domain and local)", content: dataTable([
+        { key: "Account", title: "Account" }, { key: "Scope", title: "Type" }, { key: "ProfilePath", title: "Profile path", mono: true },
+        { key: "LastUse", title: "Last use", nowrap: true }, { key: "DaysSinceUse", title: "Days", sortVal: function (r) { return r.DaysSinceUse == null ? 1e9 : r.DaysSinceUse; } },
+        { key: "Loaded", title: "Loaded now", render: function (r) { return yesNo(r.Loaded); } }
+      ], asArray(DH.profiles), { csvName: "profiles_" + (M.hostname || "host") + ".csv" }), note: "Read from this host (Win32_UserProfile). Only accounts that have logged on here have a profile." },
+      { title: "Logons on this host (Security log, last " + (M.eventWindowDays || "?") + " days)", content: dataTable([
+        { key: "Account", title: "Account" }, { key: "Scope", title: "Type" }, { key: "LogonType", title: "Logon type" },
+        { key: "Result", title: "Result", render: function (r) { var b = el("span", { "class": "badge sev-" + (r.Result === "Success" ? "Passed" : "High"), text: r.Result }); b.style.minWidth = "0"; return b; } },
+        { key: "Count", title: "Count", sortVal: function (r) { return Number(r.Count) || 0; } }, { key: "First", title: "First", nowrap: true }, { key: "Last", title: "Last", nowrap: true },
+        { key: "Sources", title: "Source (IP / workstation)" }
+      ], asArray(DH.logons), { csvName: "logons_" + (M.hostname || "host") + ".csv" }),
+        note: "Events 4624 / 4625 of this host (" + str(DH.logonEventsRead) + " events read). Computer accounts and built-in service accounts are excluded." },
+      { title: "Domain membership settings", content: kvTable([
+        { Item: "Cached domain logons (CachedLogonsCount)", Value: DH.cachedLogons === null || DH.cachedLogons === undefined || DH.cachedLogons === "" ? "Not set (Windows default: 10)" : DH.cachedLogons },
+        { Item: "Machine account password change disabled", Value: mp.DisablePasswordChange === null || mp.DisablePasswordChange === undefined ? "Not set (default: No)" : (String(mp.DisablePasswordChange) === "1" ? "Yes" : "No") },
+        { Item: "Machine account password maximum age", Value: mp.MaximumPasswordAge === null || mp.MaximumPasswordAge === undefined ? "Not set (default: 30 days)" : mp.MaximumPasswordAge + " days" }
+      ]) }
+    ];
+  })() : []));
+
+  var SY = I.system || {}, TM = I.time || {}, UP = I.updates || {}, FW = I.firewall || null, NM = I.nmap || null;
+
+  // ---------- CIS BENCHMARK ----------
+  (function () {
+    var v = document.getElementById("view-cis");
+    var C = I.cis;
+    if (!C) { v.appendChild(el("div", { "class": "note", text: "CIS view not available for this run." })); return; }
+    var head = el("div", { "class": "card" });
+    [["HardeningKitty list used", (C.listUsed || "none") + (C.isCisList ? "  (CIS Benchmark list)" : "  (not a CIS list: checks are grouped by category only)")],
+     ["CIS list for this host", (C.recommendedMachine || "none") + (C.recommendedUser ? " + " + C.recommendedUser : "") + (C.recommendedAvailable ? "" : " (not found in HardeningKitty)") + (C.recommendedNote ? " \u2014 " + C.recommendedNote : "")],
+     ["Host role", C.role], ["User list (section 19) included", C.userListIncluded ? "Yes" : "No (run the *_user list as the user and pass it with -HardeningKittyUserReport)"],
+     ["CIS labels of detected data taken from", C.catalog || "no CIS list available"],
+     ["Overall CIS compliance (applicable checks)", C.compliance === null || C.compliance === undefined ? "n/a" : C.compliance + " %"]]
+      .forEach(function (p) { head.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:6px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })])); });
+    v.appendChild(el("h2", { text: "CIS Benchmark" }));
+    v.appendChild(head);
+    if (!C.isCisList) v.appendChild(el("div", { "class": "note warn", text: "HardeningKitty did not run with a CIS list. Use Run-HardenAudit.cmd -Cis (or -UseCisList) to get results numbered like the CIS Benchmark." }));
+    v.appendChild(el("div", { "class": "note", text: "Compliance per section counts only the checks that apply to this host role: recommendations marked (DC) / (DC only) on a member host, or (MS) / (MS only) on a domain controller, are shown as \u201cNot applicable\u201d. Level 1 and Level 2 are not distinguished by the HardeningKitty lists. The HardeningKitty score on the summary page is unchanged. Using CIS Benchmarks in commercial deliverables requires a CIS SecureSuite membership." }));
+
+    // overview table
+    var ov = asArray(C.sections).filter(function (s) { return s.Id !== "other" || s.Passed + s.Failed + s.NotApplicable > 0; }).map(function (s) { return { Id: s.Id, Title: s.Title, Passed: s.Passed, Failed: s.Failed, NotApplicable: s.NotApplicable, Compliance: s.Compliance }; });
+    v.appendChild(el("h3", { text: "Compliance by section" }));
+    v.appendChild(dataTable([
+      { key: "Id", title: "Section", nowrap: true }, { key: "Title", title: "Title" },
+      { key: "Passed", title: "Passed", sortVal: function (r) { return r.Passed; } }, { key: "Failed", title: "Failed", sortVal: function (r) { return r.Failed; } },
+      { key: "NotApplicable", title: "Not applicable", sortVal: function (r) { return r.NotApplicable; } },
+      { key: "Compliance", title: "Compliance", sortVal: function (r) { return r.Compliance === null ? -1 : r.Compliance; }, render: function (r) {
+          if (r.Compliance === null || r.Compliance === undefined) return "\u2014";
+          var wrap = el("div", { style: "display:flex;align-items:center;gap:8px;min-width:160px" });
+          var bar = el("div", { "class": "stack", style: "flex:1;margin:0" }); var sp = el("span", { "class": r.Compliance >= 80 ? "sev-Passed" : r.Compliance >= 50 ? "sev-Medium" : "sev-High" }); sp.style.width = r.Compliance + "%"; bar.appendChild(sp);
+          wrap.appendChild(bar); wrap.appendChild(el("span", { text: r.Compliance + " %" })); return wrap; } }
+    ], ov));
+
+    var D2 = C.detected || {};
+    function bySec(arr, id) { return asArray(arr).filter(function (r) { return r.Section === id; }); }
+    var cisCol = { key: "Cis", title: "CIS recommendation", render: function (r) { return r.Cis ? r.Cis : el("span", { "class": "count", text: "not in the CIS list" }); } };
+    var DET = [
+      { src: "accountPolicies", title: "Account and lockout policy (effective security policy)", cols: [{ key: "Setting", title: "Setting" }, { key: "Key", title: "Key", mono: true }, { key: "Value", title: "Value", mono: true }, cisCol] },
+      { src: "userRights", title: "User rights (all 45 rights, effective security policy)", cols: [{ key: "Right", title: "User right" }, { key: "Constant", title: "Constant", mono: true }, { key: "AssignedTo", title: "Assigned to" }, cisCol] },
+      { src: "securityOptions", title: "Security options (security policy and registry values)", cols: [{ key: "Path", title: "Key", mono: true }, { key: "Name", title: "Value name" }, { key: "Type", title: "Type" }, { key: "Value", title: "Value", mono: true }, cisCol] },
+      { src: "services", title: "Services (all services of the host)", cols: [{ key: "Name", title: "Service" }, { key: "DisplayName", title: "Display name" }, { key: "State", title: "State" }, { key: "StartMode", title: "Start mode" }, { key: "Account", title: "Account" }, cisCol] },
+      { src: "policiesMachine", title: "Policy registry values (HKLM\\SOFTWARE\\Policies and \u2026\\CurrentVersion\\Policies)", cols: [{ key: "Key", title: "Key", mono: true }, { key: "Name", title: "Value name" }, { key: "Value", title: "Value", mono: true }, cisCol] },
+      { src: "asr", title: "Attack Surface Reduction rules (Microsoft Defender)", cols: [{ key: "RuleId", title: "Rule ID", mono: true }, { key: "Action", title: "Action" }, cisCol] },
+      { src: "policiesUser", title: "User policy registry values (loaded user profiles)", cols: [{ key: "User", title: "User" }, { key: "Key", title: "Key", mono: true }, { key: "Name", title: "Value name" }, { key: "Value", title: "Value", mono: true }, cisCol] }
+    ];
+    var CST = { "Passed": "Passed", "Failed": "High", "Not applicable": "Info" };
+    asArray(C.sections).forEach(function (s) {
+      var extra = [];
+      if (s.Id === "9" && I.firewall) extra.push({ title: "Firewall profiles (effective)", content: dataTable([
+        { key: "Name", title: "Profile" }, { key: "Enabled", title: "Enabled" }, { key: "DefaultInboundAction", title: "Inbound" }, { key: "DefaultOutboundAction", title: "Outbound" },
+        { key: "NotifyOnListen", title: "Notify" }, { key: "AllowLocalFirewallRules", title: "Local rules merge" }, { key: "AllowLocalIPsecRules", title: "Local IPsec merge" },
+        { key: "LogFileName", title: "Log file", mono: true }, { key: "LogMaxSizeKilobytes", title: "Log size (KB)" }, { key: "LogAllowed", title: "Log allowed" }, { key: "LogBlocked", title: "Log blocked" }
+      ], asArray(I.firewall.profiles)), note: "Inbound rules and port exposure: see the Open ports tab." });
+      if (s.Id === "17") extra.push({ title: "Audit policy (all 59 subcategories + basic categories)", content: dataTable([
+        { key: "PolicyName", title: "Policy Name" }, { key: "Category", title: "Category" }, { key: "Setting", title: "Setting" }, { key: "Value", title: "Value" },
+        { key: "Recommended", title: "CIS L1 (role)" }, { key: "Status", title: "Status" }, cisCol
+      ], asArray((I.logging || {}).audit), { csvName: "cis17_audit_" + (M.hostname || "host") + ".csv" }) });
+      var hasData = s.Passed + s.Failed + s.NotApplicable > 0 || extra.length || DET.some(function (d) { return bySec(D2[d.src], s.Id).length; });
+      if (s.Id === "other" && !hasData) return;
+      var box = el("details", { "class": "finding bl-" + (s.Compliance === null ? "Info" : s.Compliance >= 80 ? "Passed" : s.Compliance >= 50 ? "Medium" : "High") });
+      if (s.Id === "1") box.open = true;
+      box.appendChild(el("summary", null, [
+        el("span", { "class": "cat", text: s.Id === "other" ? "\u2014" : "Section " + s.Id }),
+        (function () { var b = el("span", { "class": "badge sev-" + (s.Compliance === null ? "Info" : s.Compliance >= 80 ? "Passed" : s.Compliance >= 50 ? "Medium" : "High"), text: s.Compliance === null ? "n/a" : s.Compliance + " %" }); return b; })(),
+        el("span", { text: s.Title }), el("span", { "class": "cat", text: s.Passed + " passed \u2022 " + s.Failed + " failed \u2022 " + s.NotApplicable + " n/a" })
+      ]));
+      var body = el("div", { style: "padding:4px 14px 14px" });
+      body.appendChild(el("h3", { text: "Checks (HardeningKitty)" }));
+      if (asArray(s.Checks).length) body.appendChild(dataTable([
+        { key: "Status", title: "Status", nowrap: true, render: function (r) { var b = el("span", { "class": "badge sev-" + (CST[r.Status] || "Info"), text: r.Status }); b.style.minWidth = "0"; return b; } },
+        { key: "ID", title: "ID", nowrap: true, sortVal: function (r) { return String(r.ID).split(".").map(function (x) { return ("0000" + x).slice(-4); }).join("."); } },
+        { key: "Name", title: "Recommendation" }, { key: "Result", title: "Current value", mono: true }, { key: "Recommended", title: "Recommended", mono: true },
+        { key: "Severity", title: "Severity" }, { key: "Note", title: "Note" }
+      ], asArray(s.Checks), { csvName: "cis_" + s.Id + "_checks_" + (M.hostname || "host") + ".csv" }));
+      else body.appendChild(el("div", { "class": "empty", text: "No HardeningKitty check in this section for the list used." }));
+      extra.forEach(function (x) { body.appendChild(el("h3", { text: x.title })); if (x.note) body.appendChild(el("div", { "class": "note", text: x.note })); body.appendChild(x.content); });
+      DET.forEach(function (d) {
+        var rows = bySec(D2[d.src], s.Id);
+        if (!rows.length) return;
+        body.appendChild(el("h3", { text: "Detected configuration \u2014 " + d.title }));
+        body.appendChild(dataTable(d.cols, rows, { csvName: "cis_" + s.Id + "_" + d.src + "_" + (M.hostname || "host") + ".csv" }));
+      });
+      box.appendChild(body);
+      v.appendChild(box);
+    });
+  })();
+
+  // ---------- SYSTEM ----------
+  invSection("view-system", [
+    { title: "Open findings", content: relatedFindings("Time synchronization") },
+    { title: "Overview", content: kvTable(SY.overview) },
+    { title: "Operating system", content: kvTable(SY.os) },
+    { title: "Time synchronization (NTP)", content: (function () {
+      var w = el("div");
+      w.appendChild(kvTable([{ Item: "W32Time service", Value: TM.service ? TM.service.Status + " (start type: " + TM.service.StartType + ")" : "Not found" },
+                             { Item: "Effective source (w32tm /query /source)", Value: TM.source || "Not readable" }]));
+      w.appendChild(el("h3", { text: "W32Time settings (registry, including GPO policy keys)" }));
+      w.appendChild(dataTable([{ key: "Key", title: "Key" }, { key: "Name", title: "Name" }, { key: "Value", title: "Setting", mono: true }], asArray(TM.settings)));
+      w.appendChild(el("h3", { text: "w32tm /query /status" }));
+      w.appendChild(el("pre", { "class": "mono card", text: asArray(TM.status).join("\n") || "Not readable" }));
+      return w;
+    })() }
+  ]);
+
+  // ---------- UPDATES ----------
+  invSection("view-updates", [
+    { title: "Open findings", content: relatedFindings("Updates & lifecycle") },
+    { title: "Patch status", content: (function () {
+      var f = function (id) { var x = findings.filter(function (q) { return q.ID === id; })[0]; return x ? x.Result : "n/a"; };
+      return kvTable([{ Item: "Last OS update installed", Value: f("HA-6001") }, { Item: "Lifecycle", Value: f("HA-6006") },
+                      { Item: "Reboot pending", Value: f("HA-6003") }, { Item: "Update source", Value: f("HA-6005") === "n/a" ? "Windows Update / not managed by WSUS policy" : f("HA-6005") },
+                      { Item: "Windows Update service", Value: UP.wuauserv ? UP.wuauserv.Status + " (start type: " + UP.wuauserv.StartType + ")" : "n/a" }]);
+    })() },
+    { title: "Last updates (Windows Update history)", content: (function () {
+      var hideDef = true, btn = el("button", { "class": "chip on", text: "Hide Defender definition updates" }), tb;
+      tb = dataTable([
+        { key: "Date", title: "Date", nowrap: true }, { key: "Result", title: "Result", nowrap: true, render: function (r) { var s = /Failed|Aborted/.test(r.Result) ? "High" : /Succeeded/.test(r.Result) ? "Passed" : "Info"; var b = el("span", { "class": "badge sev-" + s, text: r.Result }); b.style.minWidth = "0"; return b; } },
+        { key: "Kind", title: "Type" }, { key: "KB", title: "KB", nowrap: true }, { key: "Title", title: "Title" }, { key: "Operation", title: "Operation" }, { key: "HResult", title: "HResult", mono: true, nowrap: true }
+      ], asArray(UP.history), { extraToolbar: [btn], csvName: "update_history_" + (M.hostname || "host") + ".csv",
+        rowFilter: function (r) { return !hideDef || r.Kind !== "Defender definitions / platform"; } });
+      btn.addEventListener("click", function () { hideDef = !hideDef; btn.classList.toggle("on"); tb.refresh(); });
+      return tb;
+    })(), note: "Newest first (up to 300 entries) from the Windows Update Agent. Updates installed by other tools (SCCM, manual .msu) appear in the installed hotfixes table." },
+    { title: "Installed hotfixes (Win32_QuickFixEngineering)", content: dataTable([
+      { key: "HotFixID", title: "KB" }, { key: "Description", title: "Description" }, { key: "InstalledOn", title: "Installed on", nowrap: true }, { key: "InstalledBy", title: "Installed by" }
+    ], asArray(UP.hotfixes), { csvName: "hotfixes_" + (M.hostname || "host") + ".csv" }) },
+    { title: "Windows Update policy (registry)", content: dataTable([{ key: "Key", title: "Key" }, { key: "Name", title: "Name" }, { key: "Value", title: "Value", mono: true }], asArray(UP.policy)) }
+  ]);
+
+  // ---------- OPEN PORTS ----------
+  invSection("view-ports", [
+    { title: "Open findings", content: relatedFindings("Network listeners") },
+    { title: "Summary", content: (function () {
+      var ports = asArray(I.ports), k = el("div", { "class": "grid kpi" });
+      var cnt = function (p) { return ports.filter(p).length; };
+      [["TCP listening", cnt(function (r) { return r.Protocol === "TCP"; }), "Info"], ["UDP endpoints", cnt(function (r) { return r.Protocol === "UDP"; }), "Info"],
+       ["On all interfaces", cnt(function (r) { return r.Exposure === "All interfaces"; }), "Medium"], ["Reachable (firewall)", cnt(function (r) { return r.Reachable === true; }), "High"],
+       ["Loopback only", cnt(function (r) { return r.Exposure === "Loopback"; }), "Passed"]]
+        .forEach(function (x) { k.appendChild(el("div", { "class": "card kpi" }, [el("div", { "class": "n txt-" + x[2], text: String(x[1]) }), el("div", { "class": "l", text: x[0] })])); });
+      return k;
+    })(), note: "The operating system reports every listening socket, so this list covers the whole range of 65,535 TCP and UDP ports. \u201cReachable\u201d is computed from the active Windows Firewall profile and inbound rules; confirm it with an external scan (nmap -p- from another host in scope, imported with -NmapXml)." },
+    { title: "Open ports (TCP and UDP, 0\u201365535)", content: (function () {
+      var sel = el("select");
+      [["", "All endpoints"], ["net", "Network interfaces only"], ["reach", "Reachable per firewall"]].forEach(function (o) { sel.appendChild(el("option", { value: o[0], text: o[1] })); });
+      var tb = dataTable([
+        { key: "Protocol", title: "Proto" }, { key: "LocalAddress", title: "Address", mono: true },
+        { key: "LocalPort", title: "Port", sortVal: function (r) { return Number(r.LocalPort) || 0; } },
+        { key: "Exposure", title: "Exposure" },
+        { key: "Firewall", title: "Firewall", render: function (r) { var s = str(r.Firewall); var sp = el("span", { text: s }); if (/^Reachable/.test(s)) sp.className = "txt-High"; else if (/^Not reachable|^Blocked|^Local/.test(s)) sp.className = "txt-Passed"; return sp; } },
+        { key: "ProcessName", title: "Process" }, { key: "PID", title: "PID" }, { key: "Services", title: "Service(s)" }, { key: "ProcessPath", title: "Path", mono: true }
+      ], asArray(I.ports), { extraToolbar: [sel], csvName: "open_ports_" + (M.hostname || "host") + ".csv",
+        rowFilter: function (r) { return !sel.value || (sel.value === "net" && r.Exposure !== "Loopback") || (sel.value === "reach" && r.Reachable === true); } });
+      sel.addEventListener("change", function () { tb.refresh(); });
+      return tb;
+    })() },
+    { title: "Windows Firewall profiles", content: FW ? dataTable([
+      { key: "Name", title: "Profile" }, { key: "_a", title: "Active", render: function (r) { return asArray(FW.activeProfiles).indexOf(r.Name) >= 0 ? "Yes" : "No"; } },
+      { key: "Enabled", title: "Enabled" }, { key: "DefaultInboundAction", title: "Default inbound" }, { key: "DefaultOutboundAction", title: "Default outbound" },
+      { key: "LogAllowed", title: "Log allowed" }, { key: "LogBlocked", title: "Log blocked" }
+    ], asArray(FW.profiles)) : el("div", { "class": "empty", text: "Not collected." }) },
+    { title: "Enabled inbound firewall rules (effective policy)", content: FW ? dataTable([
+      { key: "Action", title: "Action" }, { key: "Name", title: "Rule" }, { key: "Profile", title: "Profile" }, { key: "Protocol", title: "Proto" }, { key: "LocalPort", title: "Local port" },
+      { key: "Program", title: "Program", mono: true }, { key: "Service", title: "Service" }, { key: "RemoteAddress", title: "Remote address" }, { key: "Source", title: "Source" }
+    ], asArray(FW.rules), { csvName: "firewall_inbound_rules_" + (M.hostname || "host") + ".csv" }) : el("div", { "class": "empty", text: "Not collected." }) },
+    { title: "External scan (nmap)", content: NM ? dataTable([
+      { key: "Address", title: "Address" }, { key: "Protocol", title: "Proto" }, { key: "Port", title: "Port", sortVal: function (r) { return Number(r.Port) || 0; } },
+      { key: "State", title: "State" }, { key: "Service", title: "Service" }, { key: "Product", title: "Product" }
+    ], asArray(NM.ports)) : el("div", { "class": "note", text: "No external scan imported. Run nmap -p- -sS -sV -oX scan.xml <host> from another host inside the authorized scope, then use -NmapXml scan.xml." }),
+      note: NM ? "Scan: " + str(NM.scanArgs) : null }
+  ]);
+
+  invSection("view-software", [
+    { title: "Open findings", content: relatedFindings("Installed software") },
+    { title: "Installed software", content: dataTable([
+      { key: "Name", title: "Name" }, { key: "Version", title: "Version" }, { key: "Publisher", title: "Publisher" },
+      { key: "InstallDate", title: "Installed" }, { key: "Scope", title: "Scope" }, { key: "Architecture", title: "Arch" }
+    ], asArray(I.software)), note: "Source: Uninstall registry keys (machine 64/32-bit and loaded user hives). Store (Appx) apps and portable executables are not listed." }
+  ]);
+
+  invSection("view-shares", [
+    { title: "Open findings", content: relatedFindings("Shares & NTFS") },
+    { title: "SMB shares and share permissions", content: dataTable([
+      { key: "Share", title: "Share" }, { key: "Path", title: "Path", mono: true }, { key: "Special", title: "Admin share", render: function (r) { return yesNo(r.Special); } },
+      { key: "Account", title: "Account" }, { key: "AccessControlType", title: "Type" }, { key: "AccessRight", title: "Share right" }
+    ], asArray(I.shareAccess)) },
+    { title: "NTFS permissions (share folders and sensitive paths)", content: dataTable([
+      { key: "Path", title: "Path", mono: true }, { key: "Context", title: "Context" }, { key: "Identity", title: "Identity" },
+      { key: "Rights", title: "Rights" }, { key: "Type", title: "Type" }, { key: "Inherited", title: "Inherited", render: function (r) { return yesNo(r.Inherited); } },
+      { key: "BroadWrite", title: "Broad write", render: function (r) { return r.BroadWrite ? badge("High") : ""; } }
+    ], asArray(I.ntfs)) }
+  ]);
+
+  var L = I.logging || {};
+  var COV_STYLE = {
+    "Collected": "Passed", "Enabled - none in window": "Info", "Enabled - not sampled": "Info",
+    "Not enabled": "High", "Optional - Sysmon not installed": "Low", "Unknown": "Info"
+  };
+  function statusBadge(status) {
+    var b = el("span", { "class": "badge sev-" + (COV_STYLE[status] || "Info"), text: status });
+    b.style.minWidth = "0"; b.style.whiteSpace = "nowrap";
+    return b;
+  }
+  function fwdText(v) {
+    var s = str(v);
+    var span = el("span", { text: s });
+    if (/^No/.test(s)) span.className = "txt-High";
+    else if (/^Yes/.test(s)) span.className = "txt-Passed";
+    return span;
+  }
+  function logFilter(rows) {
+    var sel = el("select");
+    sel.appendChild(el("option", { value: "", text: "All channels" }));
+    var seen = {};
+    rows.forEach(function (r) { if (!seen[r.Channel]) { seen[r.Channel] = 1; sel.appendChild(el("option", { value: r.Channel, text: r.Channel })); } });
+    return sel;
+  }
+  var coverage = asArray(L.coverage), eventTypes = asArray(L.eventTypes), sampling = asArray(L.eventSampling), forwarders = asArray(L.forwarders);
+  var covCount = function (pred) { return coverage.filter(pred).length; };
+
+  var covSel = logFilter(coverage), covTbl;
+  covTbl = dataTable([
+    { key: "Status", title: "Status", nowrap: true, render: function (r) { return statusBadge(r.Status); } },
+    { key: "Channel", title: "Channel" },
+    { key: "EventId", title: "Event ID", nowrap: true, sortVal: function (r) { return Number(r.EventId) || 0; } },
+    { key: "Event", title: "Event" },
+    { key: "UseCase", title: "Detection use case (ATT&CK)" },
+    { key: "Count", title: "Events", sortVal: function (r) { return Number(r.Count) || 0; } },
+    { key: "LastSeen", title: "Last seen", nowrap: true },
+    { key: "Source", title: "Generated by / prerequisite" },
+    { key: "Forwarded", title: "Forwarded", render: function (r) { return fwdText(r.Forwarded); } }
+  ], coverage, { extraToolbar: [covSel], rowFilter: function (r) { return !covSel.value || r.Channel === covSel.value; } });
+  covSel.addEventListener("change", function () { covTbl.refresh(); });
+
+  var typSel = logFilter(eventTypes), keyOnly = false, typTbl;
+  var keyBtn = el("button", { "class": "chip", text: "Key events only" });
+  typTbl = dataTable([
+    { key: "Channel", title: "Channel" },
+    { key: "EventId", title: "Event ID", nowrap: true, sortVal: function (r) { return Number(r.EventId) || 0; } },
+    { key: "Description", title: "Description", render: function (r) { return r.Description ? r.Description : el("span", { "class": "count", text: "(no description in catalogue)" }); } },
+    { key: "Count", title: "Events", sortVal: function (r) { return Number(r.Count) || 0; } },
+    { key: "Newest", title: "Newest", nowrap: true }, { key: "Oldest", title: "Oldest", nowrap: true },
+    { key: "KeyEvent", title: "Key event", render: function (r) { if (!r.KeyEvent) return ""; var k = el("span", { "class": "badge sev-Low", text: "Key" }); k.style.minWidth = "0"; return k; } },
+    { key: "Forwarded", title: "Forwarded", render: function (r) { return fwdText(r.Forwarded); } }
+  ], eventTypes, { extraToolbar: [typSel, keyBtn], rowFilter: function (r) { return (!typSel.value || r.Channel === typSel.value) && (!keyOnly || r.KeyEvent); } });
+  typSel.addEventListener("change", function () { typTbl.refresh(); });
+  keyBtn.addEventListener("click", function () { keyOnly = !keyOnly; keyBtn.classList.toggle("on"); typTbl.refresh(); });
+
+  invSection("view-logging", [
+    { title: "Open findings", content: relatedFindings("Logging & detection") },
+    { title: "Can this host's events raise an alert?", content: (function () {
+      var c = el("div", { "class": "card" });
+      var agents = asArray(L.agents);
+      var fwd = agents.filter(function (a) { return a.Role === "Log forwarder / SIEM"; });
+      var edr = agents.filter(function (a) { return a.Role === "EDR / AV"; });
+      var fwdCh = {};
+      forwarders.forEach(function (f) { if (f.AgentRunning) asArray(f.Channels).forEach(function (ch) { fwdCh[ch] = 1; }); });
+      [["Local logging", L.summaryLocal],
+       ["Key detection events", coverage.length ? (covCount(function (r) { return r.Status === "Collected"; }) + " collected, " + covCount(function (r) { return /^Enabled/.test(r.Status); }) + " enabled but not seen in the window, " + covCount(function (r) { return r.Status === "Not enabled"; }) + " cannot be generated, " + covCount(function (r) { return /^Optional/.test(r.Status); }) + " optional (Sysmon) \u2014 of " + coverage.length) : "Not evaluated"],
+       ["Collection / forwarding", fwd.length ? fwd.map(function (a) { return a.Product + " (" + a.Status + ")"; }).join(", ") : (L.wef && L.wef.Configured ? "Windows Event Forwarding" : "None detected")],
+       ["Channels forwarded (parsed configuration)", Object.keys(fwdCh).length ? Object.keys(fwdCh).join(", ") : "None found in a readable configuration"],
+       ["EDR / antivirus", edr.length ? edr.map(function (a) { return a.Product + " (" + a.Status + ")"; }).join(", ") : "None detected"],
+       ["Alerting", "Cannot be proven from the host. Verify on the SIEM/EDR console (see finding HA-5009)."],
+       ["Canary event", D.canary ? ("Application log, source HardenAudit, ID 999, token " + D.canary.token + " at " + D.canary.time + ". Search this token in the SIEM.") : "Not emitted (use -EmitCanaryEvent)."]]
+        .forEach(function (p) { c.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:8px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })])); });
+      return c;
+    })() },
+    { title: "Event types collected \u2014 key detection events", content: covTbl,
+      note: "For each event needed to detect a common attack technique: is it generated by the host (audit policy, PowerShell logging, channel, Sysmon, Defender), was it seen during the last " + (M.eventWindowDays || "?") + " days, and is its channel forwarded to the SIEM? \u201cEnabled \u2014 none in window\u201d is normal for rare events (account creation, log clearing)." },
+    { title: "Event types collected \u2014 all event IDs observed (last " + (M.eventWindowDays || "?") + " days)", content: typTbl,
+      note: "Counted per channel, newest events first, capped at " + (M.eventSampleMax || "?") + " events per channel. Compare these IDs and volumes with what the SIEM receives from this host." },
+    { title: "Log forwarder configuration", content: dataTable([
+      { key: "Agent", title: "Agent" }, { key: "AgentRunning", title: "Running", render: function (r) { return yesNo(r.AgentRunning); } },
+      { key: "Status", title: "Status" }, { key: "ConfigFile", title: "Configuration", mono: true },
+      { key: "Channels", title: "Channels forwarded", render: function (r) { return r.AllChannels ? "All channels" : str(asArray(r.Channels)); } },
+      { key: "Secrets", title: "Plain-text secrets", render: function (r) { var s = asArray(r.Secrets); return s.length ? badge("High") : ""; } },
+      { key: "Note", title: "Note" }
+    ], forwarders), note: "Only channel names and the names of secret keys are extracted; secret values are never copied into the report." },
+    { title: "Event sampling", content: dataTable([
+      { key: "LogName", title: "Channel" }, { key: "Scanned", title: "Events read", sortVal: function (r) { return Number(r.Scanned) || 0; } },
+      { key: "Truncated", title: "Capped", render: function (r) { return yesNo(r.Truncated); } }, { key: "Error", title: "Error" }
+    ], sampling) },
+    { title: "Security agents detected (services)", content: dataTable([
+      { key: "Product", title: "Product" }, { key: "Role", title: "Role" }, { key: "Service", title: "Service" }, { key: "Status", title: "Status" }, { key: "StartType", title: "Start type" }
+    ], asArray(L.agents)) },
+    { title: "Event logs", content: dataTable([
+      { key: "LogName", title: "Log" }, { key: "Enabled", title: "Enabled", render: function (r) { return yesNo(r.Enabled); } },
+      { key: "MaxSizeKB", title: "Max size (KB)", sortVal: function (r) { return Number(r.MaxSizeKB) || 0; } }, { key: "LogMode", title: "Mode" },
+      { key: "RecordCount", title: "Records", sortVal: function (r) { return Number(r.RecordCount) || 0; } }, { key: "LastEvent", title: "Last event" }
+    ], asArray(L.eventLogs)) },
+    { title: "Audit policy \u2014 exhaustive (9 basic categories + 59 advanced subcategories)", content: (function () {
+      var wrap = el("div");
+      var rows = asArray(L.audit);
+      var AUD = { "Compliant": "Passed", "Missing": "Medium", "Insufficient": "Medium", "Noisy - review": "Low", "Applied - overrides subcategories": "Medium",
+                  "Ignored (subcategory override enabled)": "Info", "Enabled (not required)": "Info", "Not required": "Info", "Not configured": "Info", "Not collected": "Info" };
+      var card = el("div", { "class": "card", style: "margin-bottom:10px" });
+      var ov = L.legacyOverride === 1 ? "Enabled" : (L.legacyOverride === null || L.legacyOverride === undefined ? "Not set" : String(L.legacyOverride));
+      var gpos = L.auditSources && L.auditSources.Gpos ? asArray(L.auditSources.Gpos).join(", ") : "gpresult not available (workgroup host or not collected)";
+      [["Force subcategory settings to override categories", ov], ["GPOs in the Resultant Set of Policy", gpos],
+       ["Recommendation column", "CIS Benchmarks section 17, Level 1, for this host role (" + (M.domainRoleId >= 4 ? "domain controller" : "workstation / member server") + ")"]]
+        .forEach(function (p) { card.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:6px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: p[1] })])); });
+      wrap.appendChild(card);
+      var catSel = el("select"); catSel.appendChild(el("option", { value: "", text: "All categories" }));
+      rows.map(function (r) { return r.Category; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).forEach(function (c) { catSel.appendChild(el("option", { value: c, text: c })); });
+      var gapOnly = false, gapBtn = el("button", { "class": "chip", text: "Gaps only" }), tbl;
+      tbl = dataTable([
+        { key: "PolicyName", title: "Policy Name" }, { key: "Category", title: "Category" }, { key: "Setting", title: "Setting" },
+        { key: "Value", title: "Value" }, { key: "Recommended", title: "CIS L1" },
+        { key: "Status", title: "Status", nowrap: true, render: function (r) { var b = el("span", { "class": "badge sev-" + (AUD[r.Status] || "Info"), text: r.Status }); b.style.minWidth = "0"; return b; } },
+        { key: "Events", title: "Main events" }
+      ], rows, { extraToolbar: [catSel, gapBtn], csvName: "audit_policy_" + (M.hostname || "host") + ".csv",
+                 rowFilter: function (r) { return (!catSel.value || r.Category === catSel.value) && (!gapOnly || /Missing|Insufficient|Noisy|Applied/.test(r.Status)); } });
+      catSel.addEventListener("change", function () { tbl.refresh(); });
+      gapBtn.addEventListener("click", function () { gapOnly = !gapOnly; gapBtn.classList.toggle("on"); tbl.refresh(); });
+      wrap.appendChild(tbl);
+      return wrap;
+    })(), note: "Same layout as a GPO report (Policy Name / Category / Setting / Value). \u201cPolicy Name\u201d is the winning GPO from gpresult; basic categories ([Simple Audit]) are ignored while the subcategory override is enabled." },
+    { title: "Log clearing events (last 30 days)", content: dataTable([
+      { key: "Time", title: "Time" }, { key: "LogName", title: "Log" }, { key: "EventId", title: "Event ID" }, { key: "User", title: "By" }
+    ], asArray(L.cleared)) }
+  ]);
+
+  // ---------- METHOD ----------
+  (function () {
+    var v = document.getElementById("view-method");
+    v.appendChild(el("h2", { text: "Method" }));
+    v.appendChild(el("p", { text: "HardenAudit wraps HardeningKitty (configuration baseline audit) and adds five read-only collectors: local account inventory, network listeners, installed software, SMB share and NTFS permissions, and logging/detection capabilities (including the event types actually produced per channel, the coverage of key detection events and the channels forwarded to the SIEM). Extended finding IDs use the HA- prefix to avoid any collision with HardeningKitty IDs." }));
+    v.appendChild(el("h2", { text: "Limits" }));
+    ["Local view only: Active Directory, network devices and cloud services are out of scope.",
+     "Alerting cannot be proven from the endpoint. The tool only shows that events are produced and that a collector or EDR agent is present.",
+     "Agent detection relies on service names and display names; a renamed or unknown agent will not be recognised.",
+     "Software risk rules are a heuristic catalogue maintained by the auditor. Complement them with a credentialed vulnerability scan.",
+     "Listening ports do not mean reachable ports. Confirm exposure with a network scan inside the authorized scope.",
+     "Event types are counted over a limited window and capped per channel (newest events first). An event \u201cenabled \u2014 none in window\u201d can simply be rare; it is not proof of a gap.",
+     "Forwarded channels are read from local forwarder configurations (Splunk UF, Winlogbeat, NXLog, Wazuh/OSSEC). WEF subscriptions and centrally managed agents (WinCollect, Azure Monitor Agent, Elastic Agent...) define their channels on the server side: confirm with the SOC."
+    ].forEach(function (t) { v.appendChild(el("div", { "class": "note", text: t })); });
+    v.appendChild(el("h2", { text: "Collection errors" }));
+    v.appendChild(dataTable([{ key: "Collector", title: "Collector" }, { key: "Message", title: "Message" }], asArray(D.errors)));
+  })();
+
+  document.getElementById("footer").textContent = "HardenAudit " + (M.toolVersion || "") + " \u2014 based on HardeningKitty (scip AG, MIT license). CONFIDENTIAL \u2014 contains security weaknesses of the audited host.";
+
+  // ---------- tabs + print ----------
+  var tabs = document.querySelectorAll("#tabs button");
+  function show(name) {
+    tabs.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-view") === name); });
+    document.querySelectorAll("section.view").forEach(function (s) { s.classList.toggle("active", s.id === "view-" + name); });
+    if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  }
+  tabs.forEach(function (b) { b.addEventListener("click", function () { show(b.getAttribute("data-view")); }); });
+  var h = location.hash.replace("#", "");
+  if (h && document.getElementById("view-" + h)) show(h);
+  window.addEventListener("beforeprint", function () { document.querySelectorAll("details").forEach(function (d) { d.open = true; }); });
+})();
+</script>
+</body>
+</html>

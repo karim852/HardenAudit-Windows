@@ -1,0 +1,91 @@
+name: CI
+
+# Every push to main and every pull request: unit tests with mocked cmdlets, then a real
+# integration run on disposable Windows runners, on both PowerShell editions. The demo report
+# is then clicked through in Chrome (every view, tab, sort, export, print, theme, search).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests · ${{ matrix.os }} · ${{ matrix.shell }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        shell: [powershell, pwsh]   # Windows PowerShell 5.1 and PowerShell 7
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests (mocked cmdlets)
+        shell: ${{ matrix.shell }}
+        run: ./tests/Invoke-HATests.ps1
+
+      # GitHub-hosted runners are disposable VMs: the integration test seeds weaknesses on
+      # them and checks that each one is detected. Uses the bundled HardeningKitty 0.9.4.
+      - name: Integration test (real Windows, seeded weaknesses)
+        shell: ${{ matrix.shell }}
+        run: >
+          ./tests/Invoke-HAIntegration.ps1 -SeedWeaknesses -ConfirmDisposableMachine
+          -HardeningKittyPath "$env:GITHUB_WORKSPACE\HardeningKitty\HardeningKitty.psm1"
+          -OutputPath "$env:RUNNER_TEMP\hardenaudit-results"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardenaudit-${{ matrix.os }}-${{ matrix.shell }}
+          path: ${{ runner.temp }}/hardenaudit-results
+          retention-days: 7
+
+  demo:
+    name: Demo report
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the demo report (fictional data)
+        shell: pwsh
+        run: ./Invoke-HardenAudit.ps1 -Demo -OutputPath "$env:RUNNER_TEMP\demo"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-report
+          path: ${{ runner.temp }}/demo/**/*.html
+          if-no-files-found: error
+          retention-days: 7
+
+  ui:
+    name: Report UI (Chrome)
+    needs: demo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-report
+          path: demo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Click through every view
+        run: |
+          python -m pip install -q playwright
+          report="$(find demo -name '*.html' | head -n 1)"
+          python tests/ui_audit.py "$report" | tee ui.txt
+          tail -n 1 ui.txt | grep -q ' FAIL 0$'

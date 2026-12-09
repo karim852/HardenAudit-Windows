@@ -1,0 +1,10 @@
+# Audit outputs are confidential: never commit them
+HardenAudit_results/
+HardenAudit_output/
+_mapping_KEEP_ON_SITE/
+_debug_work/
+*_data.json
+*_findings.csv
+*_lynis-report.dat
+demo/
+__pycache__/

@@ -1,0 +1,1945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  HardenAudit report template.
+  SECURITY: this page is fully self-contained. It loads no external resource
+  (no CDN, no web font service), so opening a confidential report does not
+  leak the auditor's IP or the report URL to a third party.
+  All data strings are inserted with textContent (never innerHTML), because
+  some values (software names, share descriptions, process paths) come from
+  the audited host and could be attacker-controlled.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:">
+<title>HardenAudit report</title>
+<style>
+/*__FONT_FACE__*/
+
+/* ---------------------------------------------------------------------------
+   HardenAudit report, v2 skin
+   Dark sidebar with mint active state, soft lavender workspace, pastel
+   summary tiles, gradient score scales. Severity colours keep their meaning.
+--------------------------------------------------------------------------- */
+:root {
+  --bg: #f1f1f6; --surface: #ffffff; --surface-2: #f6f6fa; --surface-3: #e9e9f0;
+  --text: #16161a; --muted: #6c6c78; --faint: #767682; --border: #e7e7ee;
+  --ink: #141416; --ink-text: #ffffff;
+  --accent: #6d5fd3; --accent-soft: #eeecfc;
+  --t-lav: linear-gradient(135deg, #e8e5fb 0%, #dfe5fb 100%);
+  --t-pink: linear-gradient(135deg, #fbe0e7 0%, #f3e3f0 100%);
+  --t-peach: linear-gradient(135deg, #fdebd8 0%, #fbe3e1 100%);
+  --t-mint: linear-gradient(135deg, #daf4e8 0%, #e2eff8 100%);
+  --sev-critical: #7c3aed; --sev-high: #e5484d; --sev-medium: #f08c00; --sev-low: #3b82f6;
+  --sev-info: #8b8d98; --sev-passed: #1fae6b;
+  --scale: linear-gradient(90deg, #e5484d 0%, #f08c00 40%, #f5c518 60%, #7bd389 80%, #1fae6b 100%);
+  --shadow: 0 1px 2px rgba(22, 22, 26, .04), 0 4px 14px rgba(22, 22, 26, .03);
+
+  /* sidebar stays dark in both themes */
+  --side-bg: #0d100f; --side-2: #181d1b; --side-3: #222826; --side-text: #e9eeeb;
+  --side-muted: #8c9691; --side-faint: #59625e; --side-border: rgba(255, 255, 255, .06);
+  --mint: #3ddc97; --mint-ink: #052117;
+
+  --radius-lg: 18px; --radius: 14px; --radius-sm: 10px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0c0f; --surface: #15161a; --surface-2: #1c1d22; --surface-3: #282930;
+    --text: #ececf1; --muted: #8f909b; --faint: #80818c; --border: rgba(255, 255, 255, .07);
+    --ink: #ececf1; --ink-text: #111114;
+    --accent: #aaa0f7; --accent-soft: rgba(170, 160, 247, .12);
+    --t-lav: linear-gradient(135deg, rgba(150, 138, 250, .20), rgba(120, 140, 250, .10));
+    --t-pink: linear-gradient(135deg, rgba(240, 100, 140, .20), rgba(200, 120, 200, .09));
+    --t-peach: linear-gradient(135deg, rgba(245, 150, 70, .20), rgba(240, 120, 110, .09));
+    --t-mint: linear-gradient(135deg, rgba(61, 220, 151, .18), rgba(90, 170, 230, .09));
+    --sev-critical: #c9a1f5; --sev-high: #ff7a7f; --sev-medium: #f6b357; --sev-low: #7fb0ff;
+    --sev-info: #8f909b; --sev-passed: #5ad49a;
+    --shadow: none;
+    --side-bg: #08090a; --side-2: #131615;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0c0f; --surface: #15161a; --surface-2: #1c1d22; --surface-3: #282930;
+  --text: #ececf1; --muted: #8f909b; --faint: #80818c; --border: rgba(255, 255, 255, .07);
+  --ink: #ececf1; --ink-text: #111114;
+  --accent: #aaa0f7; --accent-soft: rgba(170, 160, 247, .12);
+  --t-lav: linear-gradient(135deg, rgba(150, 138, 250, .20), rgba(120, 140, 250, .10));
+  --t-pink: linear-gradient(135deg, rgba(240, 100, 140, .20), rgba(200, 120, 200, .09));
+  --t-peach: linear-gradient(135deg, rgba(245, 150, 70, .20), rgba(240, 120, 110, .09));
+  --t-mint: linear-gradient(135deg, rgba(61, 220, 151, .18), rgba(90, 170, 230, .09));
+  --sev-critical: #c9a1f5; --sev-high: #ff7a7f; --sev-medium: #f6b357; --sev-low: #7fb0ff;
+  --sev-info: #8f909b; --sev-passed: #5ad49a;
+  --shadow: none;
+  --side-bg: #08090a; --side-2: #131615;
+  color-scheme: dark;
+}
+
+/* ---------- base ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "DM Sans", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-columns: 284px minmax(0, 1fr); min-height: 100vh;
+  transition: grid-template-columns .2s ease;
+}
+body.rail { grid-template-columns: 78px minmax(0, 1fr); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- sidebar ---------- */
+aside.side {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden;
+  background: var(--side-bg); color: var(--side-text);
+  display: flex; flex-direction: column; padding: 18px 14px 16px; scrollbar-width: thin;
+}
+aside.side :focus-visible { outline-color: var(--mint); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 4px 20px; }
+.brand-mark {
+  width: 38px; height: 38px; border-radius: 11px; flex: none; background: var(--mint); color: var(--mint-ink);
+  display: grid; place-items: center; font-weight: 800; font-size: 13px; letter-spacing: -.03em;
+}
+.brand-text { min-width: 0; flex: 1; }
+.brand-name { font-weight: 700; font-size: 15px; line-height: 1.2; letter-spacing: -.01em; }
+.brand-sub { color: var(--side-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn {
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--side-border); background: none; border-radius: 9px; color: var(--side-muted);
+}
+.icon-btn:hover { color: var(--side-text); background: var(--side-2); }
+
+nav.tabs { display: flex; flex-direction: column; gap: 4px; }
+.grp + .grp { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--side-border); }
+.grp-h {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  background: none; border: 0; cursor: pointer; color: var(--side-faint); font-size: 12px;
+  padding: 8px 10px 6px; border-radius: 8px;
+}
+.grp-h:hover { color: var(--side-muted); }
+.grp-h svg.i { width: 14px; height: 14px; transition: transform .2s; }
+.grp.collapsed .grp-h svg.i { transform: rotate(-90deg); }
+.grp-items { display: flex; flex-direction: column; gap: 2px; }
+.grp.collapsed .grp-items { display: none; }
+nav.tabs button[data-view] {
+  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
+  background: none; border: 0; border-radius: 11px; padding: 9px 11px;
+  color: var(--side-muted); cursor: pointer; white-space: nowrap; font-size: 14px;
+  transition: background-color .15s, color .15s;
+}
+nav.tabs button[data-view]:hover { background: var(--side-2); color: var(--side-text); }
+nav.tabs button[data-view].active { background: var(--mint); color: var(--mint-ink); font-weight: 600; }
+.lbl { overflow: hidden; text-overflow: ellipsis; }
+.nb {
+  margin-left: auto; font-style: normal; font-size: 11px; font-weight: 600; line-height: 1;
+  padding: 4px 7px; border-radius: 999px; background: var(--side-3); color: var(--side-text);
+}
+nav.tabs button.active .nb { background: rgba(5, 33, 23, .14); color: var(--mint-ink); }
+
+.side-foot { margin-top: auto; padding-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+.host-card {
+  border-radius: var(--radius); padding: 14px; border: 1px solid rgba(61, 220, 151, .16);
+  background: radial-gradient(120% 120% at 0% 0%, rgba(61, 220, 151, .16) 0%, rgba(61, 220, 151, 0) 60%), var(--side-2);
+}
+.host-card .h { display: flex; align-items: center; gap: 10px; }
+.host-card .av { width: 34px; height: 34px; border-radius: 10px; background: var(--side-3); display: grid; place-items: center; color: var(--mint); flex: none; }
+.host-card .hn { font-weight: 700; font-size: 13px; word-break: break-all; line-height: 1.2; }
+.host-card .hr { color: var(--side-muted); font-size: 12px; }
+.host-card .hs { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 6px; font-size: 12px; color: var(--side-muted); }
+.host-card .hs b { color: var(--side-text); font-size: 15px; }
+.mini-scale { position: relative; height: 6px; border-radius: 4px; background: var(--scale); }
+.mini-scale i { position: absolute; top: -3px; width: 4px; height: 12px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--side-2); transform: translateX(-50%); }
+.conf {
+  display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--radius-sm);
+  background: rgba(255, 90, 95, .10); color: #ff8a8e; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.conf::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.theme-switch { display: flex; background: var(--side-2); border-radius: var(--radius-sm); padding: 3px; }
+.theme-switch button {
+  flex: 1; border: 0; background: none; border-radius: 8px; padding: 6px 4px; font-size: 12px;
+  color: var(--side-muted); cursor: pointer;
+}
+.theme-switch button.on { background: var(--side-3); color: var(--side-text); font-weight: 600; }
+
+/* collapsed rail */
+body.rail aside.side { padding-left: 12px; padding-right: 12px; }
+body.rail .brand { flex-direction: column; padding-bottom: 14px; }
+body.rail .brand-text, body.rail .lbl, body.rail .nb, body.rail .grp-h, body.rail .host-card,
+body.rail .theme-switch { display: none; }
+body.rail .grp.collapsed .grp-items { display: flex; }
+body.rail nav.tabs button[data-view] { justify-content: center; padding: 11px 0; }
+body.rail .conf { justify-content: center; padding: 10px 0; font-size: 0; gap: 0; }
+body.rail #rail-btn svg { transform: scaleX(-1); }
+
+/* ---------- workspace ---------- */
+.content { min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 18px 32px; background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.topbar .ttl { min-width: 0; }
+.topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.topbar .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.gsearch {
+  display: flex; align-items: center; gap: 8px; margin-left: auto; width: min(340px, 100%);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px 0 14px;
+  color: var(--muted);
+}
+.gsearch:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.gsearch input { flex: 1; min-width: 0; border: 0; background: none; outline: none; padding: 9px 0; color: var(--text); }
+.gsearch kbd {
+  font-family: inherit; font-size: 11px; color: var(--muted); border: 1px solid var(--border);
+  border-radius: 6px; padding: 1px 6px; background: var(--surface-2);
+}
+.btn-primary {
+  display: inline-flex; align-items: center; gap: 8px; border: 0; cursor: pointer;
+  background: var(--ink); color: var(--ink-text); font-weight: 600; font-size: 13px;
+  padding: 10px 18px; border-radius: 999px;
+}
+main { width: 100%; max-width: 1340px; padding: 8px 32px 8px; }
+section.view { display: none; }
+section.view.active { display: block; }
+h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; margin: 32px 0 12px; }
+h2:first-child { margin-top: 0; }
+h3 { font-size: 14px; font-weight: 600; margin: 22px 0 8px; }
+p { max-width: 80ch; }
+
+/* ---------- pastel summary tiles ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 6px 0 0; }
+.tile {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 14px;
+  align-items: center; text-align: left; border: 0; cursor: pointer; color: var(--text);
+  border-radius: var(--radius-lg); padding: 16px 18px; transition: transform .15s, box-shadow .15s;
+}
+.tile:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(22, 22, 26, .06); }
+.tile .ic {
+  grid-row: 1 / span 3; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+}
+.tile .tl { color: var(--muted); font-size: 13px; }
+.tile .tv { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+.tile .ts { color: var(--muted); font-size: 12px; }
+.t-lav { background: var(--t-lav); } .t-pink { background: var(--t-pink); }
+.t-peach { background: var(--t-peach); } .t-mint { background: var(--t-mint); }
+
+/* ---------- panels ---------- */
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 18px 20px; box-shadow: var(--shadow);
+}
+.grid { display: grid; gap: 14px; }
+.grid.kpi { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.grid.scores { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+.grid.meta {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 6px 8px; box-shadow: var(--shadow);
+}
+.grid.meta .card { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 12px; }
+.meta-item .k { color: var(--muted); font-size: 12px; }
+.meta-item .v { font-weight: 600; word-break: break-word; margin-top: 2px; }
+
+/* KPI cards with a ring */
+.kpi.card { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; padding: 16px 18px; }
+.kpi .l { color: var(--text); font-size: 13px; font-weight: 600; grid-column: 1; }
+.kpi .n { font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; grid-column: 1; }
+.kpi .s { color: var(--muted); font-size: 12px; grid-column: 1; }
+.kpi .ring { grid-column: 2; grid-row: 1 / span 3; }
+.ring { position: relative; width: 48px; height: 48px; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring .trk { stroke: var(--surface-3); }
+.ring .val { stroke: currentColor; stroke-linecap: round; }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--text); }
+
+/* score cards: big number, gradient scale with marker, segmented split */
+.score { display: flex; flex-direction: column; gap: 16px; padding: 22px; }
+.score-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.score .k { font-weight: 600; font-size: 14px; max-width: 34ch; line-height: 1.35; }
+.score .rating {
+  flex: none; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.score .num { font-size: 44px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
+.score .num small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.scale { position: relative; padding-top: 12px; }
+.scale-bar { height: 8px; border-radius: 6px; background: var(--scale); }
+.scale-mark { position: absolute; top: 0; transform: translateX(-50%); width: 0; height: 0;
+  border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--text); }
+.scale-ticks { display: flex; justify-content: space-between; color: var(--faint); font-size: 11px; margin-top: 6px; }
+.segs { display: flex; gap: 6px; }
+.seg { min-width: 72px; display: flex; flex-direction: column; gap: 2px; }
+.seg-l { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.seg-v { font-weight: 700; font-size: 16px; line-height: 1.2; }
+.seg-p { color: var(--muted); font-size: 12px; }
+.seg-bar { height: 6px; border-radius: 4px; margin-top: 6px; background: var(--c); }
+.score .formula { color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+
+/* segmented distribution bar */
+.stack { display: flex; gap: 3px; height: 8px; margin-top: 2px; }
+.stack span { display: block; height: 100%; border-radius: 3px; min-width: 3px; }
+.stack > span:only-child { min-width: 0; }
+.stack:has(> span:only-child), .stack:empty { background: var(--surface-3); border-radius: 4px; }
+
+/* severity pills */
+.badge {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 74px;
+  padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: color-mix(in srgb, var(--c, var(--sev-info)) 14%, transparent); color: var(--c, var(--sev-info));
+  border: 1px solid color-mix(in srgb, var(--c, var(--sev-info)) 22%, transparent);
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.sev-Critical { --c: var(--sev-critical); } .sev-High { --c: var(--sev-high); }
+.sev-Medium { --c: var(--sev-medium); } .sev-Low { --c: var(--sev-low); }
+.sev-Info { --c: var(--sev-info); } .sev-Passed { --c: var(--sev-passed); }
+.stack .sev-Critical, .stack .sev-High, .stack .sev-Medium, .stack .sev-Low, .stack .sev-Info, .stack .sev-Passed { background: var(--c); }
+.txt-Critical { color: var(--sev-critical); } .txt-High { color: var(--sev-high); } .txt-Medium { color: var(--sev-medium); }
+.txt-Low { color: var(--sev-low); } .txt-Info { color: var(--sev-info); } .txt-Passed { color: var(--sev-passed); }
+.kpi .n.txt-Critical, .kpi .n.txt-High, .kpi .n.txt-Medium, .kpi .n.txt-Low, .kpi .n.txt-Info, .kpi .n.txt-Passed { color: var(--text); }
+
+/* ---------- toolbars ---------- */
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
+.toolbar input[type=search], .toolbar select {
+  padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text); min-width: 230px; outline: none;
+}
+.toolbar input[type=search]:focus, .toolbar select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.chip {
+  font-size: 12px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.chip:hover { color: var(--text); }
+.chip.on { background: var(--ink); border-color: var(--ink); color: var(--ink-text); font-weight: 600; }
+.count { color: var(--muted); font-size: 12px; }
+
+/* ---------- tables ---------- */
+.table-wrap {
+  overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface); padding: 8px; box-shadow: var(--shadow);
+}
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 12px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th {
+  background: var(--surface-2); color: var(--muted); font-weight: 500; font-size: 12px;
+  border-bottom: 0; position: sticky; top: 0; cursor: pointer; white-space: nowrap;
+}
+th:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+th:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+th:hover { color: var(--text); }
+tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+tr:last-child td { border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+td.mono, .mono { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12px; word-break: normal; overflow-wrap: anywhere; }
+td.mono { min-width: 9ch; }
+pre.mono.card { white-space: pre-wrap; margin: 0; }
+
+/* ---------- findings ---------- */
+details.finding {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  margin-bottom: 8px; box-shadow: var(--shadow); overflow: hidden; position: relative;
+}
+details.finding::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--bl, var(--sev-info)); }
+details.finding > summary {
+  list-style: none; cursor: pointer; padding: 13px 18px; display: grid;
+  grid-template-columns: 92px 86px 1fr auto; gap: 14px; align-items: center;
+}
+details.finding > summary::-webkit-details-marker { display: none; }
+details.finding > summary:hover { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+details.finding[open] > summary { background: var(--surface-2); }
+details.finding > summary > span:nth-child(3) { font-weight: 600; }
+details.finding .cat { color: var(--muted); font-size: 12px; white-space: nowrap; }
+details.finding .body { padding: 6px 18px 18px; display: grid; grid-template-columns: 170px 1fr; gap: 4px 16px; }
+details.finding .body .k { color: var(--muted); font-size: 12px; padding-top: 10px; }
+details.finding .body .v { padding-top: 10px; white-space: pre-wrap; word-break: break-word; }
+.bl-Critical { --bl: var(--sev-critical); } .bl-High { --bl: var(--sev-high); } .bl-Medium { --bl: var(--sev-medium); }
+.bl-Low { --bl: var(--sev-low); } .bl-Info { --bl: var(--sev-info); } .bl-Passed { --bl: var(--sev-passed); }
+
+/* ---------- notes ---------- */
+.note { background: var(--accent-soft); border-radius: var(--radius); padding: 12px 16px 12px 22px; margin: 12px 0; position: relative; }
+.note::before { content: ""; position: absolute; left: 9px; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--accent); }
+.note.warn { background: color-mix(in srgb, var(--sev-medium) 12%, transparent); }
+.note.warn::before { background: var(--sev-medium); }
+.note.eol-banner { font-weight: 600; background: color-mix(in srgb, var(--sev-high) 14%, transparent); }
+.note.eol-banner::before { background: var(--sev-high); }
+.empty { color: var(--muted); font-style: italic; padding: 12px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+footer { color: var(--muted); font-size: 12px; text-align: center; padding: 28px 32px; }
+
+/* ---------- small screens: sidebar becomes a top bar ---------- */
+@media (max-width: 900px) {
+  body, body.rail { display: block; }
+  aside.side { position: sticky; top: 0; z-index: 8; height: auto; flex-direction: row; align-items: center; padding: 10px 12px; gap: 10px; }
+  .brand { padding: 0; }
+  .brand-text, .side-foot, #rail-btn { display: none; }
+  nav.tabs { flex-direction: row; overflow-x: auto; flex: 1; scrollbar-width: none; }
+  .grp, .grp + .grp, .grp-items, .grp.collapsed .grp-items { display: contents; }
+  .grp-h { display: none; }
+  nav.tabs button[data-view] { width: auto; padding: 8px 12px; }
+  .nb { display: none; }
+  .topbar { position: static; padding: 16px; }
+  .gsearch { width: 100%; margin-left: 0; }
+  main { padding: 8px 16px; }
+  .grid.scores { grid-template-columns: minmax(0, 1fr); }
+  .grid.scores > .card { min-width: 0; }
+  .grid.meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  details.finding > summary { grid-template-columns: auto minmax(0, 1fr); }
+  details.finding > summary .cat { display: none; }
+  .segs { flex-wrap: wrap; row-gap: 10px; }
+  details.finding .body { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- print: light, everything expanded ---------- */
+@media print {
+  :root:not([data-theme="light"]), :root[data-theme] {
+    --bg: #ffffff; --surface: #ffffff; --surface-2: #f4f4f7; --surface-3: #e6e6ec;
+    --text: #16161a; --muted: #5f5f6a; --faint: #8a8a95; --border: #dedee5;
+    --ink: #141416; --ink-text: #ffffff; --accent: #6d5fd3; --accent-soft: #eeecfc;
+    --t-lav: #f2f0fd; --t-pink: #fcecf0; --t-peach: #fdf2e6; --t-mint: #e9f8f1;
+    --sev-critical: #7c3aed; --sev-high: #e5484d; --sev-medium: #f08c00; --sev-low: #3b82f6;
+    --sev-info: #8b8d98; --sev-passed: #1fae6b; --shadow: none;
+    color-scheme: light;
+  }
+  body { display: block; background: #fff; }
+  aside.side, .toolbar, .subtabs, .btn-primary, .gsearch { display: none !important; }
+  .topbar { position: static; backdrop-filter: none; }
+  section.view, .inv-block { display: block !important; }
+  .badge, .stack span, .ring, .tile, .scale-bar, .seg-bar, .note { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  th { position: static; }
+  section.view { page-break-before: always; }
+  section.view:first-of-type { page-break-before: auto; }
+  details.finding > summary { grid-template-columns: 80px 76px minmax(0, 1fr) auto; }
+  details.finding > summary .cat { display: inline; }
+  body.print-one section.view:not(.active) { display: none !important; }
+  body.print-one section.view.active { page-break-before: auto; }
+  .print-menu { display: none !important; }
+}
+/* long file names / paths in text blocks wrap instead of widening the page */
+.formula, p.count, .note, .sub { overflow-wrap: anywhere; }
+.print-wrap { position: relative; }
+.print-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 230px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
+}
+.print-menu[hidden] { display: none; }
+.print-menu button {
+  display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); cursor: pointer;
+  padding: 9px 12px; border-radius: 8px; font: inherit; font-size: 13px;
+}
+.print-menu button small { display: block; color: var(--muted); font-size: 12px; }
+.print-menu button:hover, .print-menu button:focus-visible { background: var(--surface-2); outline: none; }
+
+/* ===========================================================================
+   v3: lime accent + detail sheet (record page opened from any row)
+=========================================================================== */
+:root { --mint: #c8f04c; --mint-ink: #1c2700; --lime: #c8f04c; --lime-ink: #1c2700; }
+.host-card { border-color: rgba(200, 240, 76, .18);
+  background: radial-gradient(120% 120% at 0% 0%, rgba(200, 240, 76, .14) 0%, rgba(200, 240, 76, 0) 60%), var(--side-2); }
+
+/* rows that open the sheet */
+tr.clickable { cursor: pointer; }
+tr.clickable:focus-visible td { background: var(--accent-soft); }
+tr.clickable td:last-child { position: relative; }
+
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 40; background: rgba(12, 14, 20, .38);
+  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); opacity: 0; transition: opacity .2s;
+}
+.sheet-backdrop.open { opacity: 1; }
+.sheet {
+  position: fixed; top: 50%; left: 50%; z-index: 41;
+  width: min(1080px, calc(100vw - 48px)); height: min(880px, calc(100vh - 48px));
+  background: var(--surface); color: var(--text); border-radius: 22px; border: 1px solid var(--border);
+  box-shadow: 0 24px 80px rgba(10, 12, 20, .28); display: flex; flex-direction: column; overflow: hidden;
+  transform: translate(-50%, calc(-50% + 14px)) scale(.985); opacity: 0; transition: transform .22s ease, opacity .22s ease;
+}
+.sheet.open { transform: translate(-50%, -50%); opacity: 1; }
+.sheet[hidden], .sheet-backdrop[hidden] { display: none; }
+
+/* header: back, title, chips, actions */
+.sh-head { display: flex; align-items: center; gap: 12px; padding: 22px 28px 14px; }
+.sh-tt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; flex: 1; min-width: 0; }
+.sh-back, .sh-x, .sh-nav {
+  width: 34px; height: 34px; display: grid; place-items: center; flex: none; cursor: pointer;
+  border: 0; background: none; border-radius: 10px; color: var(--text);
+}
+.sh-back:hover, .sh-x:hover, .sh-nav:hover:not(:disabled) { background: var(--surface-2); }
+.sh-nav { border: 1px solid var(--border); }
+.sh-nav:disabled { opacity: .35; cursor: default; }
+.sh-head h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; min-width: 0; flex: 0 1 auto; }
+.sh-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sh-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; flex: none; align-self: flex-start; }
+.chip-s {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);
+  color: var(--muted); white-space: nowrap; background: var(--surface);
+}
+.chip-s.id { background: var(--lime); color: var(--lime-ink); border-color: var(--lime); }
+.chip-s.sev { background: color-mix(in srgb, var(--c) 12%, transparent); color: var(--c); border-color: color-mix(in srgb, var(--c) 30%, transparent); }
+.chip-s.sev::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* in-sheet tabs */
+.sh-tabs { display: flex; gap: 4px; padding: 0 28px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.sh-tabs[hidden] { display: none; }
+.sh-tabs button {
+  border: 0; background: none; cursor: pointer; padding: 10px 10px 11px; font-size: 11px; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase; color: var(--faint); border-bottom: 2px solid transparent; white-space: nowrap;
+}
+.sh-tabs button:hover { color: var(--text); }
+.sh-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
+.sh-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.sh-sec[hidden] { display: none; }
+th[aria-sort] { color: var(--text); }
+th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
+th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
+
+/* body: main column + overview column */
+.sh-body { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+.sh-main { padding: 8px 28px 32px; min-width: 0; }
+.sh-side { padding: 22px 26px 32px; border-left: 1px solid var(--border); }
+.sh-sec { padding-top: 22px; scroll-margin-top: 8px; }
+.sh-sec h3 { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+.sh-sec p { margin: 0; color: var(--text); line-height: 1.6; }
+.sh-lines { background: var(--surface-2); border-radius: 12px; overflow: hidden; }
+.sh-lines div { padding: 11px 16px; border-bottom: 1px solid var(--border); word-break: break-word; }
+.sh-lines div:last-child { border-bottom: 0; }
+.sh-lines.mono div { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12px; }
+.sh-ok, .sh-bad {
+  display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px;
+}
+.sh-ok { background: color-mix(in srgb, var(--sev-passed) 11%, transparent); }
+.sh-bad { background: color-mix(in srgb, var(--sev-high) 9%, transparent); }
+.sh-ok svg, .sh-bad svg { flex: none; margin-top: 1px; }
+.sh-ok svg { color: var(--sev-passed); } .sh-bad svg { color: var(--sev-high); }
+.sh-ok b { color: var(--sev-passed); } .sh-bad b { color: var(--sev-high); }
+.ref-cards { display: flex; flex-wrap: wrap; gap: 8px; }
+.ref-card {
+  display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--surface); max-width: 100%;
+}
+.ref-card .ri { width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--ink-text); display: grid; place-items: center; font-size: 10px; font-weight: 700; flex: none; }
+.ref-card b { display: block; font-size: 13px; font-weight: 600; }
+.ref-card small { color: var(--muted); font-size: 12px; }
+.ev-drop {
+  border: 1.5px dashed var(--border); border-radius: 12px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 10px;
+}
+.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.ev-card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ev-card .ek { font-size: 11px; color: var(--faint); letter-spacing: .04em; text-transform: uppercase; }
+.ev-card svg { color: var(--accent); }
+.kv2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 24px; }
+
+/* overview column */
+.ov-h { display: flex; align-items: baseline; gap: 18px; margin-bottom: 16px; }
+.ov-h b { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.ov-h span { font-size: 18px; color: var(--faint); font-weight: 500; }
+.ov { margin-bottom: 18px; }
+.ov .k, .kv2 .k { font-size: 11px; font-weight: 600; color: var(--faint); letter-spacing: .05em; text-transform: uppercase; margin-bottom: 4px; }
+.ov .v, .kv2 .v { font-size: 14px; word-break: break-word; }
+.ov .big { font-size: 30px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; }
+.ov .big small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.prio {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; font-weight: 600; font-size: 13px;
+  background: color-mix(in srgb, var(--c) 13%, transparent); color: var(--c);
+}
+.ov-links { display: flex; flex-direction: column; gap: 6px; }
+.ov-links button {
+  border: 0; background: none; padding: 0; cursor: pointer; text-align: left; color: var(--sev-low); font-weight: 600; font-size: 13px;
+  display: inline-flex; gap: 4px; align-items: center;
+}
+.ov-links button:hover { text-decoration: underline; }
+.ov-host { display: flex; align-items: center; gap: 10px; }
+.ov-host .av { width: 30px; height: 30px; border-radius: 50%; background: var(--lime); color: var(--lime-ink); display: grid; place-items: center; flex: none; }
+.ov-host small { display: block; color: var(--muted); font-size: 12px; }
+
+/* footer action bar */
+.sh-foot { display: flex; align-items: center; gap: 8px; padding: 14px 28px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.sh-foot .sp { flex: 1; }
+.btn-ghost {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); padding: 7px 12px; border-radius: 9px; font-size: 13px; cursor: pointer;
+}
+.btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
+.btn-ghost:disabled { opacity: .4; cursor: default; }
+.btn-plain { border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 7px 10px; }
+.btn-plain:hover { color: var(--text); }
+.btn-lime {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--lime); color: var(--lime-ink);
+  padding: 9px 16px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.btn-lime:disabled { opacity: .45; cursor: default; }
+.sh-toast { color: var(--sev-passed); font-size: 12px; font-weight: 600; }
+
+@media (max-width: 900px) {
+  .sheet, .sheet.open { top: 0; left: 0; width: 100vw; height: 100vh; border-radius: 0; transform: none; }
+  .sh-head, .sh-main, .sh-side, .sh-foot { padding-left: 16px; padding-right: 16px; }
+  .sh-tabs { padding: 0 16px; }
+  .sh-body { grid-template-columns: 1fr; }
+  .sh-side { border-left: 0; border-top: 1px solid var(--border); }
+  .sh-head { flex-wrap: wrap; padding-top: 14px; gap: 8px; }
+  .sh-back, .sh-tools .count { display: none; }
+  .sh-tt { order: 2; flex-basis: 100%; }
+  .sh-tools { order: 1; margin-left: auto; }
+  .sh-head h2 { font-size: 18px; }
+  .sh-foot .btn-plain { display: none; }
+  .sh-foot .sp { flex-basis: 100%; height: 0; }
+  .sh-foot .btn-ghost:not(:first-child), .sh-foot .btn-lime { flex: 1; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .sheet, .sheet-backdrop { transition: none; } }
+@media print { .sheet, .sheet-backdrop { display: none !important; } }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><div class="brand-mark" aria-hidden="true">HA</div><div class="brand-text"><div class="brand-name">HardenAudit</div><div class="brand-sub">Windows security audit</div></div><button class="icon-btn" id="rail-btn" type="button" title="Collapse sidebar" aria-label="Collapse sidebar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/></svg></button></div>
+  <nav class="tabs" id="tabs" aria-label="Report sections">
+    <div class="grp"><button class="grp-h" type="button" aria-expanded="true">Overview<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="grp-items">
+      <button data-view="summary" title="Summary" class="active"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span class="lbl">Summary</span></button>
+      <button data-view="findings" title="Findings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 10v4"/><path d="M12 17.5v.01"/></svg><span class="lbl">Findings</span></button>
+    </div></div>
+    <div class="grp"><button class="grp-h" type="button" aria-expanded="true">Baselines<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="grp-items">
+      <button data-view="hk" title="HardeningKitty baseline"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/></svg><span class="lbl">HardeningKitty baseline</span></button>
+      <button data-view="cis" title="CIS Benchmark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/></svg><span class="lbl">CIS Benchmark</span></button>
+    </div></div>
+    <div class="grp"><button class="grp-h" type="button" aria-expanded="true">Inventory<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="grp-items">
+      <button data-view="system" title="System"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="lbl">System</span></button>
+      <button data-view="accounts" title="Accounts"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5.5 6.5-5.5s5.7 2.1 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.8 3 2.6 3.5 5.2"/></svg><span class="lbl">Accounts</span></button>
+      <button data-view="ports" title="Open ports"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span class="lbl">Open ports</span></button>
+      <button data-view="software" title="Software"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg><span class="lbl">Software</span></button>
+      <button data-view="apps" title="Applications &amp; containers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5L12 3z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg><span class="lbl">Applications</span></button>
+      <button data-view="updates" title="Updates"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg><span class="lbl">Updates</span></button>
+      <button data-view="shares" title="Shares &amp; NTFS"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg><span class="lbl">Shares &amp; NTFS</span></button>
+      <button data-view="logging" title="Logging &amp; detection"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span class="lbl">Logging &amp; detection</span></button>
+    </div></div>
+    <div class="grp"><button class="grp-h" type="button" aria-expanded="true">Report<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="grp-items">
+      <button data-view="method" title="Method &amp; limits"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h12"/></svg><span class="lbl">Method &amp; limits</span></button>
+    </div></div>
+  </nav>
+  <div class="side-foot">
+    <div class="host-card" id="host-card"></div>
+    <div class="conf" title="Confidential report">Confidential report</div>
+    <div class="theme-switch" id="theme-switch" role="group" aria-label="Colour theme"><button data-t="auto" type="button">Auto</button><button data-t="light" type="button">Light</button><button data-t="dark" type="button">Dark</button></div>
+  </div>
+</aside>
+<div class="content">
+<header class="topbar">
+  <div class="ttl"><h1 id="page-title">Summary</h1><div class="sub" id="hdr-sub"></div></div>
+  <label class="gsearch"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="gsearch" type="search" placeholder="Search findings (Enter)" aria-label="Search findings, press Enter to open the results"><kbd>/</kbd></label>
+  <button class="btn-primary" id="btn-print" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>Print report</button>
+</header>
+<main>
+  <section class="view active" id="view-summary"></section>
+  <section class="view" id="view-findings"></section>
+  <section class="view" id="view-hk"></section>
+  <section class="view" id="view-cis"></section>
+  <section class="view" id="view-system"></section>
+  <section class="view" id="view-accounts"></section>
+  <section class="view" id="view-ports"></section>
+  <section class="view" id="view-software"></section>
+  <section class="view" id="view-apps"></section>
+  <section class="view" id="view-updates"></section>
+  <section class="view" id="view-shares"></section>
+  <section class="view" id="view-logging"></section>
+  <section class="view" id="view-method"></section>
+</main>
+<footer id="footer"></footer>
+</div>
+
+<script id="report-data" type="application/json">/*__REPORT_DATA__*/</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("report-data").textContent);
+  var SEV_ORDER = ["Critical", "High", "Medium", "Low", "Info", "Passed"];
+  // HardeningKitty scoring: Passed 4, Low 2, Medium 1, High 0. Critical counts as 0. Info is excluded.
+  var POINTS = { Passed: 4, Low: 2, Medium: 1, High: 0, Critical: 0 };
+
+  // ---------- small DOM helpers (textContent only, never innerHTML with data) ----------
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    if (attrs) { for (var k in attrs) { if (k === "class") e.className = attrs[k]; else if (k === "text") e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); } }
+    (children || []).forEach(function (c) { if (c == null) return; e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function str(v) {
+    if (v === null || v === undefined) return "";
+    if (Array.isArray(v)) return v.join(", ");
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    return String(v);
+  }
+  function asArray(v) {
+    if (v == null) return [];
+    if (Array.isArray(v)) return v;
+    // Windows PowerShell 5.1 can serialize arrays as {"value":[...],"Count":n}
+    if (typeof v === "object" && Array.isArray(v.value) && Object.keys(v).length <= 2) return v.value;
+    return [v];
+  }
+  function badge(sev) { return el("span", { "class": "badge sev-" + sev, text: sev }); }
+  function sevRank(s) { var i = SEV_ORDER.indexOf(s); return i < 0 ? 99 : i; }
+
+  function computeScore(rows, sevKey) {
+    var earned = 0, max = 0, counts = { Critical: 0, High: 0, Medium: 0, Low: 0, Info: 0, Passed: 0 };
+    rows.forEach(function (r) {
+      var s = sevKey(r);
+      if (counts[s] === undefined) return;
+      counts[s]++;
+      if (s === "Info") return;
+      earned += POINTS[s]; max += 4;
+    });
+    var score = max ? (earned / max) * 5 + 1 : null;
+    return { score: score, counts: counts, earned: earned, max: max };
+  }
+  function rating(score) {
+    if (score === null) return "n/a";
+    var r = Math.floor(score);
+    return { 6: "Excellent", 5: "Good", 4: "Sufficient", 3: "Insufficient", 2: "Insufficient", 1: "Insufficient" }[r] || "n/a";
+  }
+  function stackBar(counts) {
+    var total = 0; SEV_ORDER.forEach(function (s) { total += counts[s] || 0; });
+    var bar = el("div", { "class": "stack", title: "Distribution by severity" });
+    SEV_ORDER.forEach(function (s) {
+      if (!counts[s]) return;
+      var sp = el("span", { "class": "sev-" + s, title: s + ": " + counts[s] });
+      sp.style.width = (counts[s] / total * 100) + "%";
+      bar.appendChild(sp);
+    });
+    return bar;
+  }
+
+
+  // ---------- SVG helpers ----------
+  // Icon markup comes only from the constant ICONS table below (never from report data).
+  var ICONS = {"findings": "<path d=\"M12 3 2.5 20h19L12 3z\"/><path d=\"M12 10v4\"/><path d=\"M12 17.5v.01\"/>", "flame": "<path d=\"M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.7 2.3-5 .3 1.6 1.2 2.6 2.2 3 .3-2.6-.5-5.4.5-8z\"/>", "hk": "<path d=\"M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3z\"/><path d=\"m9 12 2 2 4-4\"/>", "cis": "<path d=\"M9 6h11M9 12h11M9 18h11\"/><path d=\"m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2\"/>", "system": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M8 20h8M12 16v4\"/>", "chevL": "<path d=\"m15 18-6-6 6-6\"/>", "chevR": "<path d=\"m9 18 6-6-6-6\"/>", "x": "<path d=\"M18 6 6 18M6 6l12 12\"/>", "copy": "<rect x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/>", "check": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8.5 12 2.5 2.5 4.5-5\"/>", "alert": "<path d=\"M12 3 2.5 20h19L12 3z\"/><path d=\"M12 10v4\"/><path d=\"M12 17.5v.01\"/>", "doc": "<path d=\"M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z\"/><path d=\"M14 3v5h5M9 13h6M9 17h4\"/>"};
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) { var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function icon(name) { var x = svgEl("svg", { "class": "i", viewBox: "0 0 24 24", "aria-hidden": "true" }); x.innerHTML = ICONS[name]; return x; }
+  function ring(frac, cls, label) {
+    var r = 19, C = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac || 0));
+    var w = el("div", { "class": "ring " + cls });
+    var svg = svgEl("svg", { viewBox: "0 0 46 46", "aria-hidden": "true" });
+    svg.appendChild(svgEl("circle", { "class": "trk", cx: 23, cy: 23, r: r, fill: "none", "stroke-width": 5 }));
+    if (f > 0) svg.appendChild(svgEl("circle", { "class": "val", cx: 23, cy: 23, r: r, fill: "none", "stroke-width": 5, "stroke-dasharray": (f * C) + " " + C }));
+    w.appendChild(svg); w.appendChild(el("b", { text: label }));
+    return w;
+  }
+  function scoreFrac(score) { return score === null ? 0 : Math.max(0, Math.min(1, (score - 1) / 5)); }
+  function ratingClass(score) { return score === null ? "Info" : score >= 5 ? "Passed" : score >= 4 ? "Medium" : "High"; }
+
+  // ---------- generic searchable / sortable table ----------
+  function dataTable(columns, rows, opts) {
+    opts = opts || {};
+    var wrap = el("div");
+    var toolbar = el("div", { "class": "toolbar" });
+    var search = el("input", { type: "search", placeholder: "Filter..." });
+    var count = el("span", { "class": "count" });
+    toolbar.appendChild(search); toolbar.appendChild(count);
+    if (opts.extraToolbar) opts.extraToolbar.forEach(function (x) { toolbar.appendChild(x); });
+    if (opts.csvName) {
+      var exp = el("button", { "class": "chip", type: "button", text: "Export CSV", title: "Export the rows currently shown (filter and sort applied)" });
+      exp.addEventListener("click", function () {
+        var cols = columns.filter(function (c) { return !c.noExport; });
+        var esc = function (x) { x = str(x); return /[",;\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+        var lines = [cols.map(function (c) { return esc(c.title); }).join(";")];
+        var cell = function (r, c) {
+          if (r[c.key] !== undefined && r[c.key] !== null) return r[c.key];
+          if (c.render) { var x = c.render(r); return x && typeof x === "object" ? x.textContent : x; }
+          return "";
+        };
+        shown.forEach(function (r) { lines.push(cols.map(function (c) { return esc(cell(r, c)); }).join(";")); });
+        var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a"); a.href = url; a.download = opts.csvName; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      });
+      toolbar.appendChild(exp);
+    }
+    var tw = el("div", { "class": "table-wrap" });
+    var table = el("table");
+    var thead = el("thead"), tbody = el("tbody");
+    var sortKey = null, sortDir = 1, shown = [];
+    var trh = el("tr");
+    columns.forEach(function (c) {
+      var th = el("th", { text: c.title, title: "Sort by " + c.title, tabindex: "0" });
+      var sortBy = function () {
+        if (sortKey === c.key) sortDir = -sortDir; else { sortKey = c.key; sortDir = 1; }
+        trh.querySelectorAll("th").forEach(function (h) { h.removeAttribute("aria-sort"); });
+        th.setAttribute("aria-sort", sortDir === 1 ? "ascending" : "descending");
+        render();
+      };
+      th.addEventListener("click", sortBy);
+      th.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sortBy(); } });
+      trh.appendChild(th);
+    });
+    thead.appendChild(trh); table.appendChild(thead); table.appendChild(tbody); tw.appendChild(table);
+    wrap.appendChild(toolbar); wrap.appendChild(tw);
+    function render() {
+      var q = search.value.trim().toLowerCase();
+      var list = rows.filter(function (r) {
+        if (opts.rowFilter && !opts.rowFilter(r)) return false;
+        if (!q) return true;
+        return columns.some(function (c) { return str(r[c.key]).toLowerCase().indexOf(q) >= 0; });
+      });
+      if (sortKey) {
+        list = list.slice().sort(function (a, b) {
+          var col = columns.filter(function (c) { return c.key === sortKey; })[0];
+          var x = col && col.sortVal ? col.sortVal(a) : str(a[sortKey]);
+          var y = col && col.sortVal ? col.sortVal(b) : str(b[sortKey]);
+          if (typeof x === "number" && typeof y === "number") return (x - y) * sortDir;
+          return String(x).localeCompare(String(y), undefined, { numeric: true }) * sortDir;
+        });
+      }
+      shown = list;
+      tbody.textContent = "";
+      if (!list.length) {
+        var td = el("td", { "class": "empty", text: "No data." }); td.colSpan = columns.length;
+        tbody.appendChild(el("tr", null, [td]));
+      }
+      list.forEach(function (r) {
+        var tr = el("tr");
+        if (!opts.noDetail) {
+          tr.className = "clickable"; tr.tabIndex = 0; tr.title = "Open details";
+          tr.addEventListener("click", function () { openRecord(r, list, columns); });
+          tr.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); openRecord(r, list, columns); } });
+        }
+        columns.forEach(function (c) {
+          var cls = (c.mono ? "mono " : "") + (c.nowrap ? "nowrap" : "");
+          var td = el("td", cls ? { "class": cls } : null);
+          if (c.render) { var x = c.render(r); if (x) td.appendChild(typeof x === "string" ? document.createTextNode(x) : x); }
+          else td.textContent = str(r[c.key]);
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      count.textContent = list.length + " / " + rows.length + " rows";
+    }
+    search.addEventListener("input", render);
+    wrap.refresh = render;
+    render();
+    return wrap;
+  }
+
+  // ---------- header / meta ----------
+  var M = D.meta || {};
+  document.getElementById("hdr-sub").textContent =
+    (M.hostname || "?") + " on " + (M.os || "") + ", generated " + (M.generated || "");
+  document.title = "HardenAudit - " + (M.hostname || "report");
+
+  var findings = asArray(D.findings);
+  var plus = computeScore(findings, function (f) { return f.Severity; });
+  var hkRows = D.hk && D.hk.available ? asArray(D.hk.rows) : [];
+  // HardeningKitty's score is never recomputed here: it is taken as produced by HardeningKitty
+  // (its own score line) or by the identical formula in the script (imported report).
+  var hk = computeScore(hkRows, function (r) { return r.TestResult === "Passed" ? "Passed" : (r.SeverityFinding || r.Severity); });
+  if (D.hk && D.hk.score !== null && D.hk.score !== undefined) hk.score = Number(D.hk.score);
+
+
+  // ---------- DETAIL SHEET (record page opened from a finding or any table row) ----------
+  // Everything below builds DOM nodes with el()/textContent; report data is never parsed as HTML.
+  var SHEET = null;
+  function sevOfRecord(r) {
+    if (r.TestResult === "Passed") return "Passed";
+    var s = r.SeverityFinding || r.Severity;
+    return SEV_ORDER.indexOf(s) >= 0 ? s : null;
+  }
+  function isFinding(r) { return r && r.ID !== undefined && r.Risk !== undefined && r.Recommendation !== undefined; }
+  function humanKey(k) {
+    var h = String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+    return h.split(" ").map(function (w, i) { return (/^[A-Z0-9]{2,}$/.test(w) ? w : i ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()); }).join(" ");
+  }
+  function splitList(v) { return str(v).split(/;\s+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function fmtVal(v) {
+    if (v === null || v === undefined || v === "") return "";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (Array.isArray(v)) return v.map(fmtVal).join("; ");
+    if (typeof v === "object") { try { return JSON.stringify(v); } catch (e) { return ""; } }
+    return String(v);
+  }
+  function copyText(t, done) {
+    function fallback() {
+      var ta = el("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove(); done(ok);
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(function () { done(true); }, fallback);
+      else fallback();
+    } catch (e) { fallback(); }
+  }
+
+  function buildSheet() {
+    var S = {};
+    S.back = el("button", { "class": "sh-back", type: "button", "aria-label": "Close details", title: "Back" }, [icon("chevL")]);
+    S.title = el("h2", { id: "sheet-title" });
+    S.chips = el("div", { "class": "sh-chips" });
+    S.count = el("span", { "class": "count" });
+    S.prevI = el("button", { "class": "sh-nav", type: "button", "aria-label": "Previous record", title: "Previous" }, [icon("chevL")]);
+    S.nextI = el("button", { "class": "sh-nav", type: "button", "aria-label": "Next record", title: "Next" }, [icon("chevR")]);
+    S.x = el("button", { "class": "sh-x", type: "button", "aria-label": "Close details", title: "Close (Esc)" }, [icon("x")]);
+    S.tabs = el("nav", { "class": "sh-tabs", "aria-label": "Sections of this record" });
+    S.main = el("div", { "class": "sh-main" });
+    S.side = el("div", { "class": "sh-side" });
+    S.body = el("div", { "class": "sh-body" }, [S.main, S.side]);
+    S.copy = el("button", { "class": "btn-ghost", type: "button" }, [icon("copy"), "Copy as text"]);
+    S.close = el("button", { "class": "btn-plain", type: "button", text: "Close" });
+    S.toast = el("span", { "class": "sh-toast", "aria-live": "polite" });
+    S.prev = el("button", { "class": "btn-ghost", type: "button" }, [icon("chevL"), "Previous"]);
+    S.nextLbl = el("span", { text: "Next" });
+    S.next = el("button", { "class": "btn-lime", type: "button" }, [S.nextLbl, icon("chevR")]);
+    S.root = el("aside", { "class": "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "sheet-title", hidden: "" }, [
+      el("header", { "class": "sh-head" }, [S.back, el("div", { "class": "sh-tt" }, [S.title, S.chips]), el("div", { "class": "sh-tools" }, [S.count, S.prevI, S.nextI, S.x])]),
+      S.tabs, S.body,
+      el("footer", { "class": "sh-foot" }, [S.copy, S.close, S.toast, el("span", { "class": "sp" }), S.prev, S.next])
+    ]);
+    S.backdrop = el("div", { "class": "sheet-backdrop", hidden: "" });
+    document.body.appendChild(S.backdrop); document.body.appendChild(S.root);
+    [S.back, S.x, S.close, S.backdrop].forEach(function (b) { b.addEventListener("click", closeSheet); });
+    [S.prev, S.prevI].forEach(function (b) { b.addEventListener("click", function () { step(-1); }); });
+    [S.next, S.nextI].forEach(function (b) { b.addEventListener("click", function () { step(1); }); });
+    S.copy.addEventListener("click", function () {
+      copyText(S.copyText || "", function (ok) {
+        S.toast.textContent = ok ? "Copied" : "Copy is blocked in this viewer: select the text instead";
+        setTimeout(function () { S.toast.textContent = ""; }, 2600);
+      });
+    });
+    S.tabs.setAttribute("role", "tablist");
+    S.tabs.addEventListener("keydown", function (e) {
+      var bs = Array.prototype.slice.call(S.tabs.querySelectorAll("button")), i = bs.indexOf(document.activeElement);
+      if (i < 0) return;
+      var j = e.key === "ArrowRight" ? (i + 1) % bs.length : e.key === "ArrowLeft" ? (i - 1 + bs.length) % bs.length : e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1 : -1;
+      if (j < 0) return;
+      e.preventDefault(); selectSec(bs[j].getAttribute("data-sec")); bs[j].focus();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !S.root.hidden) closeSheet(); });
+    S.root.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") return;
+      var f = Array.prototype.filter.call(S.root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"),
+        function (x) { return !x.disabled && x.offsetParent !== null; });
+      if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    return S;
+  }
+  // In-sheet tabs: "All" shows every section; any other tab shows only its section.
+  // The choice is kept when moving to the previous / next record (same section label).
+  function selectSec(id) {
+    var S = SHEET;
+    S.main.querySelectorAll(".sh-sec").forEach(function (sec) { sec.hidden = id !== "all" && sec.id !== id; });
+    S.tabs.querySelectorAll("button").forEach(function (b) {
+      var on = b.getAttribute("data-sec") === id;
+      b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+      if (on) S.secLabel = b.getAttribute("data-label");
+    });
+    S.body.scrollTop = 0;
+  }
+  function step(d) {
+    var S = SHEET, i = S.index + d;
+    if (i < 0 || i >= S.list.length) return;
+    S.index = i; renderSheet();
+  }
+  function closeSheet() {
+    var S = SHEET; if (!S || S.root.hidden) return;
+    S.root.classList.remove("open"); S.backdrop.classList.remove("open");
+    document.body.style.overflow = "";
+    setTimeout(function () { S.root.hidden = true; S.backdrop.hidden = true; }, 200);
+    if (S.opener && S.opener.focus) S.opener.focus();
+  }
+  function openSheet(list, index, view, nextLabel) {
+    SHEET = SHEET || buildSheet();
+    var S = SHEET;
+    S.list = list; S.index = Math.max(0, index); S.view = view; S.nextLbl.textContent = nextLabel || "Next"; S.secLabel = "All";
+    S.opener = document.activeElement;
+    renderSheet();
+    S.root.hidden = false; S.backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    requestAnimationFrame(function () { S.root.classList.add("open"); S.backdrop.classList.add("open"); });
+    S.x.focus();
+  }
+  function renderSheet() {
+    var S = SHEET, r = S.list[S.index], m = S.view(r);
+    S.title.textContent = m.title;
+    S.chips.textContent = ""; m.chips.forEach(function (c) { S.chips.appendChild(c); });
+    S.tabs.textContent = ""; S.main.textContent = ""; S.side.textContent = "";
+    function addTab(id, label) {
+      var t = el("button", { type: "button", role: "tab", "data-sec": id, "data-label": label, text: label });
+      if (id !== "all") t.setAttribute("aria-controls", id);
+      t.addEventListener("click", function () { selectSec(id); });
+      S.tabs.appendChild(t);
+    }
+    if (m.sections.length > 1) addTab("all", "All");
+    var want = "all";
+    m.sections.forEach(function (sec, i) {
+      var id = "sh-sec-" + i;
+      addTab(id, sec.label);
+      if (sec.label === S.secLabel) want = id;
+      S.main.appendChild(el("section", { "class": "sh-sec", id: id, role: "tabpanel", "aria-label": sec.label }, [el("h3", { text: sec.label }), sec.node]));
+    });
+    S.tabs.hidden = m.sections.length < 2;
+    m.side.forEach(function (n) { S.side.appendChild(n); });
+    S.copyText = m.copy;
+    S.count.textContent = (S.index + 1) + " / " + S.list.length;
+    S.prev.disabled = S.prevI.disabled = S.index === 0;
+    S.next.disabled = S.nextI.disabled = S.index >= S.list.length - 1;
+    if (m.sections.length > 1) selectSec(want); else S.body.scrollTop = 0;
+  }
+
+  // small builders
+  function chipS(text, cls, sev) { var c = el("span", { "class": "chip-s " + (cls || "") + (sev ? " sev-" + sev : ""), text: text }); return c; }
+  function lines(items, mono) { var w = el("div", { "class": "sh-lines" + (mono ? " mono" : "") }); items.forEach(function (x) { w.appendChild(el("div", { text: x })); }); return w; }
+  function compareBox(ok, label, value) {
+    return el("div", { "class": ok ? "sh-ok" : "sh-bad" }, [icon(ok ? "check" : "alert"), el("div", null, [label + " ", el("b", { text: value || "\u2014" })])]);
+  }
+  function ov(label, node) { return el("div", { "class": "ov" }, [el("div", { "class": "k", text: label }), typeof node === "string" ? el("div", { "class": "v", text: node }) : node]); }
+  function prio(sev) {
+    var p = el("span", { "class": "prio sev-" + sev }, [icon(sev === "Passed" ? "check" : "alert"), sev === "Passed" || sev === "Info" ? sev : sev + " severity"]);
+    p.style.color = "var(--sev-" + sev.toLowerCase() + ")"; return p;
+  }
+  function hostBlock() {
+    var av = el("span", { "class": "av" }, [icon("system")]);
+    return el("div", { "class": "ov-host" }, [av, el("div", null, [el("b", { text: M.hostname || "Host" }), el("small", { text: M.domainRole || "" })])]);
+  }
+  function refCards(ref) {
+    var w = el("div", { "class": "ref-cards" });
+    splitList(ref).forEach(function (part) {
+      var m = part.match(/^(.*?)\s+(\d[\d.]*(?:,\s*\d[\d.]*)*)$/);
+      var fw = m ? m[1] : part, ctl = m ? "Controls " + m[2] : "";
+      var tag = /^ISO/i.test(fw) ? "ISO" : /^CIS/i.test(fw) ? "CIS" : /^Microsoft/i.test(fw) ? "MS" : /^MITRE/i.test(fw) ? "ATT" : fw.slice(0, 3).toUpperCase();
+      w.appendChild(el("div", { "class": "ref-card" }, [el("span", { "class": "ri", text: tag }), el("div", null, [el("b", { text: fw }), ctl ? el("small", { text: ctl }) : null])]));
+    });
+    return w;
+  }
+
+  // view: extended finding (audit format)
+  function findingView(f) {
+    var sev = f.Severity, sections = [];
+    var res = el("div", null, [lines(splitList(f.Result).length ? splitList(f.Result) : ["\u2014"])]);
+    if (f.Recommended) res.appendChild(compareBox(sev === "Passed" || sev === "Info", "Expected:", f.Recommended));
+    sections.push({ label: "Result", node: res });
+    if (f.Risk) sections.push({ label: "Risk", node: el("p", { text: f.Risk }) });
+    if (f.Recommendation) sections.push({ label: "Recommendation", node: el("p", { text: f.Recommendation }) });
+    if (f.Reference) sections.push({ label: "References", node: refCards(f.Reference) });
+    if (f.Evidence) {
+      var ev = el("div");
+      ev.appendChild(el("div", { "class": "ev-drop", text: "Evidence to collect before this finding can be closed" }));
+      var g = el("div", { "class": "ev-grid" });
+      splitList(f.Evidence).forEach(function (x, i) { g.appendChild(el("div", { "class": "ev-card" }, [icon("doc"), el("div", { "class": "ek", text: "Item " + (i + 1) }), el("div", { text: x })])); });
+      ev.appendChild(g); sections.push({ label: "Evidence", node: ev });
+    }
+    if (f.Details) sections.push({ label: "Details", node: el("p", { text: f.Details }) });
+
+    var pts = POINTS[sev];
+    var side = [el("div", { "class": "ov-h" }, [el("b", { text: "Overview" })]),
+      ov("Category", f.Category || "\u2014"),
+      ov("Severity", prio(sev)),
+      ov("Points earned", sev === "Info" ? el("div", { "class": "v", text: "Not scored (information)" })
+        : el("div", { "class": "big" }, [String(pts), el("small", { text: " / 4 points" })])),
+      ov("Test result", f.TestResult || "\u2014")];
+    var rel = findings.filter(function (x) { return x !== f && x.Category === f.Category && x.Severity !== "Passed" && x.Severity !== "Info"; })
+      .sort(function (a, b) { return sevRank(a.Severity) - sevRank(b.Severity); }).slice(0, 6);
+    if (rel.length) {
+      var links = el("div", { "class": "ov-links" });
+      rel.forEach(function (x) {
+        var b = el("button", { type: "button", title: x.Name }, [x.ID + " (" + x.Severity + ")", icon("chevR")]);
+        b.addEventListener("click", function () {
+          var all = findings.slice().sort(function (a, c) { return sevRank(a.Severity) - sevRank(c.Severity) || String(a.ID).localeCompare(String(c.ID)); });
+          SHEET.list = all; SHEET.index = all.indexOf(x); renderSheet();
+        });
+        links.appendChild(b);
+      });
+      side.push(ov("Related open findings", links));
+    }
+    side.push(ov("Host", hostBlock()));
+    side.push(ov("Generated", M.generated || "\u2014"));
+
+    var copy = ["Finding: " + f.ID + " " + f.Name, "Result: " + str(f.Result), "Expected: " + str(f.Recommended), "Risk: " + str(f.Risk),
+      "Severity: " + sev, "Recommendation: " + str(f.Recommendation), "Reference: " + str(f.Reference), "Expected evidence: " + str(f.Evidence)].join("\n");
+    return {
+      title: f.Name,
+      chips: [chipS("ID: " + f.ID, "id"), chipS(sev, "sev", sev), chipS(f.TestResult || ""), chipS(String(M.generated || "").split(" ")[0])].filter(function (c) { return c.textContent; }),
+      sections: sections, side: side, copy: copy
+    };
+  }
+
+  // view: any other table row (all fields of the record, long ones as sections)
+  function recordView(cols) {
+    return function (r) {
+      var used = {}, sections = [], shortF = [];
+      var title = r.LocalPort !== undefined ? (fmtVal(r.ProcessName) || "Endpoint") + " on port " + r.LocalPort
+        : fmtVal(r.Name || r.Account || r.Share || r.Product || r.Title || r.Path || r.Collector) || fmtVal(r[cols[0] && cols[0].key]) || "Record";
+      // fields already shown in the title or the header chips are not repeated
+      ["ID", "Severity", "SeverityFinding", "Protocol", "LocalPort"].forEach(function (k) { used[k] = 1; });
+      if (r.Name && title === fmtVal(r.Name)) used.Name = 1;
+      var chips = [];
+      if (r.ID !== undefined) chips.push(chipS("ID: " + r.ID, "id"));
+      if (r.Protocol && r.LocalPort !== undefined) chips.push(chipS(r.Protocol + " " + r.LocalPort, "id"));
+      var sv = sevOfRecord(r); if (sv) chips.push(chipS(sv, "sev", sv));
+      if (r.Status) chips.push(chipS(fmtVal(r.Status)));
+      if (r.Section) chips.push(chipS("Section " + r.Section));
+      if (r.Result !== undefined && r.Recommended !== undefined) {
+        var ok = r.TestResult ? r.TestResult === "Passed" : fmtVal(r.Result) === fmtVal(r.Recommended);
+        var items = fmtVal(r.Result).split(/;\s*/).filter(Boolean);
+        sections.push({ label: "Current value", node: el("div", null, [lines(items.length ? items : ["(empty)"], true), compareBox(ok, "Recommended:", fmtVal(r.Recommended) || "(empty)")]) });
+        used.Result = used.Recommended = 1;
+      }
+      Object.keys(r).forEach(function (k) {
+        if (used[k] || k.charAt(0) === "_") return;
+        var v = fmtVal(r[k]); if (v === "") return;
+        if (v.length > 48 || /;\s/.test(v)) {
+          var parts = splitList(v);
+          sections.push({ label: humanKey(k), node: parts.length > 1 ? lines(parts, /path|sid|key/i.test(k)) : el("p", { "class": /path|sid|key/i.test(k) ? "mono" : "", text: v }) });
+        } else shortF.push([humanKey(k), v]);
+      });
+      var side = [el("div", { "class": "ov-h" }, [el("b", { text: "Overview" })])];
+      if (sections.length >= 2) shortF.forEach(function (p) { side.push(ov(p[0], p[1])); });
+      else if (shortF.length) {
+        var grid = el("div", { "class": "kv2" });
+        shortF.forEach(function (p) { grid.appendChild(el("div", null, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: p[1] })])); });
+        sections.splice(sections.length && sections[0].label === "Current value" ? 1 : 0, 0, { label: "Details", node: grid });
+      }
+      if (sv) side.push(ov("Severity", prio(sv)));
+      side.push(ov("Host", hostBlock()));
+      var copy = [title].concat(Object.keys(r).filter(function (k) { return k.charAt(0) !== "_" && fmtVal(r[k]) !== ""; })
+        .map(function (k) { return humanKey(k) + ": " + fmtVal(r[k]); })).join("\n");
+      return { title: title, chips: chips, sections: sections, side: side, copy: copy };
+    };
+  }
+  function openRecord(r, list, cols) {
+    var i = list.indexOf(r);
+    if (isFinding(r)) openSheet(list, i, findingView, "Next finding");
+    else openSheet(list, i, recordView(cols), "Next record");
+  }
+
+  // ---------- sidebar: host card and section counters ----------
+  var openCount = plus.counts.Critical + plus.counts.High + plus.counts.Medium + plus.counts.Low;
+  var hkFailed = hkRows.filter(function (r) { return r.TestResult !== "Passed"; }).length;
+  (function () {
+    var hc = document.getElementById("host-card");
+    var av = el("div", { "class": "av" }); av.appendChild(icon("system"));
+    hc.appendChild(el("div", { "class": "h" }, [av, el("div", null, [el("div", { "class": "hn", text: M.hostname || "Host" }), el("div", { "class": "hr", text: M.domainRole || "" })])]));
+    hc.appendChild(el("div", { "class": "hs" }, [el("span", { text: "Baseline score" }), el("b", { text: hk.score === null ? "n/a" : hk.score.toFixed(2) + " / 6" })]));
+    var ms = el("div", { "class": "mini-scale", title: rating(hk.score) }); var mi = el("i"); mi.style.left = (scoreFrac(hk.score) * 100) + "%"; ms.appendChild(mi);
+    hc.appendChild(ms);
+    function counter(view, n) { var b = document.querySelector('#tabs button[data-view="' + view + '"]'); if (b && n) b.appendChild(el("em", { "class": "nb", text: String(n) })); }
+    counter("findings", openCount); counter("hk", hkFailed);
+  })();
+
+  // ---------- SUMMARY ----------
+  (function () {
+    var v = document.getElementById("view-summary");
+    var cisData = D.inventory && D.inventory.cis ? D.inventory.cis : null;
+    var tiles = el("div", { "class": "tiles" });
+    [["t-lav", "findings", "findings", "Open findings", String(openCount), "of " + findings.length + " extended checks"],
+     ["t-pink", "flame", "findings", "High and critical", String(plus.counts.High + plus.counts.Critical), "to fix first"],
+     ["t-peach", "hk", "hk", "Baseline checks failed", String(hkFailed), "of " + hkRows.length + " HardeningKitty checks"],
+     ["t-mint", "cis", "cis", "CIS compliance", cisData && cisData.compliance != null ? cisData.compliance + " %" : "n/a", "applicable checks only"]
+    ].forEach(function (t) {
+      var ic = el("span", { "class": "ic" }); ic.appendChild(icon(t[1]));
+      var b = el("button", { "class": "tile " + t[0], type: "button", title: "Open " + t[3].toLowerCase() }, [ic, el("span", { "class": "tl", text: t[3] }), el("span", { "class": "tv", text: t[4] }), el("span", { "class": "ts", text: t[5] })]);
+      b.addEventListener("click", function () { show(t[2]); });
+      tiles.appendChild(b);
+    });
+    v.appendChild(tiles);
+    v.appendChild(el("h2", { text: "Context" }));
+    var meta = el("div", { "class": "grid meta" });
+    [["Host", M.hostname], ["Domain / workgroup", M.domain], ["Domain role", M.domainRole], ["Operating system", M.os],
+     ["Build", M.build], ["Run as administrator", M.isAdmin], ["Pseudonymized", M.pseudonymized], ["Generated", M.generated],
+     ["Stale account threshold", (M.staleDays || "") + " days"], ["Tool version", M.toolVersion]].forEach(function (p) {
+      meta.appendChild(el("div", { "class": "card meta-item" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })]));
+    });
+    v.appendChild(meta);
+    var OE = M.osEol || {};
+    if (OE.status === "eol") v.appendChild(el("div", { "class": "note warn eol-banner", text: "END-OF-LIFE OPERATING SYSTEM: " + (OE.label || M.os) + " \u2014 security updates ended on " + OE.date + (OE.extended ? ". Extended Security Updates licence active (" + OE.extended + ")." : ". No more security updates (no ESU licence found).") + " See finding HA-6006." }));
+    else if (OE.status === "soon") v.appendChild(el("div", { "class": "note warn", text: "Operating system support ends soon: " + (OE.label || M.os) + " on " + OE.date + " (in " + OE.daysLeft + " days). Plan the upgrade (finding HA-6006)." }));
+    var ES = asArray(M.eolSoftware);
+    if (ES.length) v.appendChild(el("div", { "class": "note warn", text: "End-of-life software: " + ES.map(function (x) { return x.Component + " " + x.Version + " (since " + x.EndOfLife + ")"; }).join(", ") + ". See finding HA-3201." }));
+    if (/test/i.test(String(M.toolVersion || ""))) v.appendChild(el("div", { "class": "note warn", text: "TEST VERSION (" + M.toolVersion + ") \u2014 results must be validated before being used in a client deliverable." }));
+    if (M.demo) v.appendChild(el("div", { "class": "note warn", text: "DEMONSTRATION REPORT — all data in this report is fictional (generated with -Demo)." }));
+    if (!M.isAdmin) v.appendChild(el("div", { "class": "note warn", text: "The collection did not run with administrative privileges. Several checks (Security log, audit policy, ACLs of system folders, processes of other users) are incomplete." }));
+    if (asArray(D.errors).length) v.appendChild(el("div", { "class": "note warn", text: asArray(D.errors).length + " collection error(s) occurred. See \u201cMethod & limits\u201d." }));
+
+    v.appendChild(el("h2", { text: "Scores" }));
+    var sc = el("div", { "class": "grid scores" });
+    function scoreCard(title, s, extra) {
+      var rc = ratingClass(s.score);
+      var c = el("div", { "class": "card score" });
+      c.appendChild(el("div", { "class": "score-head" }, [el("div", { "class": "k", text: title }), el("span", { "class": "rating txt-" + rc, text: rating(s.score) })]));
+      c.appendChild(el("div", { "class": "num" }, [s.score === null ? "n/a" : s.score.toFixed(2), el("small", { text: "/ 6" })]));
+      var sc = el("div", { "class": "scale", title: "Scale from 1 (worst) to 6 (best)" });
+      var mk = el("div", { "class": "scale-mark" }); mk.style.left = (scoreFrac(s.score) * 100) + "%";
+      var ticks = el("div", { "class": "scale-ticks" });
+      [1, 2, 3, 4, 5, 6].forEach(function (t) { ticks.appendChild(el("span", { text: String(t) })); });
+      sc.appendChild(mk); sc.appendChild(el("div", { "class": "scale-bar" })); sc.appendChild(ticks);
+      c.appendChild(sc);
+      var total = 0; SEV_ORDER.forEach(function (sv) { total += s.counts[sv] || 0; });
+      var segs = el("div", { "class": "segs" });
+      SEV_ORDER.forEach(function (sv) {
+        if (!s.counts[sv]) return;
+        var g = el("div", { "class": "seg sev-" + sv }); g.style.flex = s.counts[sv] + " 1 0";
+        g.appendChild(el("div", { "class": "seg-l", text: sv }));
+        g.appendChild(el("div", { "class": "seg-v", text: String(s.counts[sv]) }));
+        g.appendChild(el("div", { "class": "seg-p", text: (s.counts[sv] / total * 100).toFixed(1) + " %" }));
+        g.appendChild(el("div", { "class": "seg-bar" }));
+        segs.appendChild(g);
+      });
+      c.appendChild(segs);
+      c.appendChild(el("div", { "class": "formula", text: extra || ("(" + s.earned + " / " + s.max + ") \u00d7 5 + 1 \u2014 Passed 4, Low 2, Medium 1, High/Critical 0, Info excluded") }));
+      return c;
+    }
+    var hkStats = D.hk && D.hk.stats ? D.hk.stats : null;
+    sc.appendChild(scoreCard("HardeningKitty baseline score (unchanged HardeningKitty method)", hk, hkRows.length ? ((D.hk.list ? "List: " + D.hk.list + " \u2014 " : "") + (hkStats ? ("Total checks " + hkStats.Total + " \u2014 Passed " + hkStats.Passed + ", Low " + hkStats.Low + ", Medium " + hkStats.Medium + ", High " + hkStats.High) : (hkRows.length + " checks")) + " \u2014 " + (D.hk.scoreSource || "")) : "HardeningKitty results were not included in this run."));
+    sc.appendChild(scoreCard("Extended checks score (HardenAudit, separate)", plus));
+    v.appendChild(sc);
+
+    v.appendChild(el("h2", { text: "Extended checks by severity" }));
+    var k = el("div", { "class": "grid kpi" });
+    SEV_ORDER.forEach(function (s) {
+      var tot = findings.length || 1, pct = Math.round(plus.counts[s] / tot * 100);
+      k.appendChild(el("div", { "class": "card kpi" }, [el("div", { "class": "l", text: s }), el("div", { "class": "n txt-" + s, text: String(plus.counts[s]) }),
+        el("div", { "class": "s", text: "of " + findings.length + " checks" }), ring(plus.counts[s] / tot, "txt-" + s, pct + "%")]));
+    });
+    v.appendChild(k);
+
+    v.appendChild(el("h2", { text: "Extended checks by category" }));
+    var cats = {};
+    findings.forEach(function (f) { cats[f.Category] = cats[f.Category] || { Critical: 0, High: 0, Medium: 0, Low: 0, Info: 0, Passed: 0 }; cats[f.Category][f.Severity]++; });
+    var catRows = Object.keys(cats).map(function (c) { var o = { Category: c }; SEV_ORDER.forEach(function (s) { o[s] = cats[c][s]; }); o._c = cats[c]; return o; });
+    var cols = [{ key: "Category", title: "Category" }].concat(SEV_ORDER.map(function (s) { return { key: s, title: s, sortVal: function (r) { return r[s]; } }; }))
+      .concat([{ key: "_bar", title: "Distribution", render: function (r) { var b = stackBar(r._c); b.style.marginTop = "4px"; b.style.minWidth = "140px"; return b; } }]);
+    v.appendChild(dataTable(cols, catRows, { noDetail: true }));
+
+    var top = findings.filter(function (f) { return f.Severity === "Critical" || f.Severity === "High"; });
+    v.appendChild(el("h2", { text: "Priority findings (Critical / High)" }));
+    if (!top.length) v.appendChild(el("div", { "class": "empty", text: "No Critical or High finding in the extended checks." }));
+    else v.appendChild(dataTable([
+      { key: "Severity", title: "Severity", nowrap: true, render: function (r) { return badge(r.Severity); }, sortVal: function (r) { return sevRank(r.Severity); } },
+      { key: "ID", title: "ID", nowrap: true }, { key: "Category", title: "Category" }, { key: "Name", title: "Finding" }, { key: "Result", title: "Result" }
+    ], top));
+  })();
+
+  // ---------- FINDINGS ----------
+  (function () {
+    var v = document.getElementById("view-findings");
+    v.appendChild(el("h2", { text: "Extended findings" }));
+    v.appendChild(el("p", { "class": "count", text: "Each finding follows the audit format: finding, risk, severity, recommendation, reference, expected evidence. Click a finding to open its details." }));
+    var active = { Critical: true, High: true, Medium: true, Low: true, Info: false, Passed: false };
+    var toolbar = el("div", { "class": "toolbar" });
+    var search = el("input", { type: "search", placeholder: "Search findings...", id: "find-search" });
+    var catSel = el("select");
+    catSel.appendChild(el("option", { value: "", text: "All categories" }));
+    Object.keys(findings.reduce(function (a, f) { a[f.Category] = 1; return a; }, {})).sort().forEach(function (c) { catSel.appendChild(el("option", { value: c, text: c })); });
+    toolbar.appendChild(search); toolbar.appendChild(catSel);
+    SEV_ORDER.forEach(function (s) {
+      var b = el("button", { "class": "chip" + (active[s] ? " on" : ""), text: s + " (" + plus.counts[s] + ")" });
+      b.addEventListener("click", function () { active[s] = !active[s]; b.classList.toggle("on"); render(); });
+      toolbar.appendChild(b);
+    });
+    var count = el("span", { "class": "count" });
+    toolbar.appendChild(count);
+    v.appendChild(toolbar);
+    var list = el("div");
+    v.appendChild(list);
+    function row(k, val) { return [el("div", { "class": "k", text: k }), el("div", { "class": "v", text: str(val) || "\u2014" })]; }
+    function render() {
+      var q = search.value.trim().toLowerCase();
+      var items = findings.filter(function (f) {
+        if (!active[f.Severity]) return false;
+        if (catSel.value && f.Category !== catSel.value) return false;
+        if (!q) return true;
+        return [f.ID, f.Name, f.Category, f.Result, f.Recommendation, f.Risk, f.Reference].some(function (x) { return str(x).toLowerCase().indexOf(q) >= 0; });
+      }).sort(function (a, b) { return sevRank(a.Severity) - sevRank(b.Severity) || String(a.ID).localeCompare(String(b.ID)); });
+      list.textContent = "";
+      items.forEach(function (f) {
+        var d = el("details", { "class": "finding bl-" + f.Severity });
+        var sm = el("summary", { title: "Open details" }, [
+          el("span", { "class": "cat", text: f.ID }), badge(f.Severity),
+          el("span", { text: f.Name }), el("span", { "class": "cat", text: f.Category })
+        ]);
+        // On screen a click opens the detail sheet; the inline body is kept for printing.
+        sm.addEventListener("click", function (e) { e.preventDefault(); openSheet(items, items.indexOf(f), findingView, "Next finding"); });
+        d.appendChild(sm);
+        var body = el("div", { "class": "body" });
+        [["Finding (result)", f.Result], ["Expected", f.Recommended], ["Risk", f.Risk], ["Severity", f.Severity],
+         ["Recommendation", f.Recommendation], ["Reference", f.Reference], ["Expected evidence", f.Evidence], ["Details", f.Details]]
+          .forEach(function (p) { if (p[0] === "Details" && !p[1]) return; row(p[0], p[1]).forEach(function (x) { body.appendChild(x); }); });
+        d.appendChild(body);
+        list.appendChild(d);
+      });
+      if (!items.length) list.appendChild(el("div", { "class": "empty", text: "No finding matches the current filters." }));
+      count.textContent = items.length + " finding(s) shown";
+    }
+    search.addEventListener("input", render); catSel.addEventListener("change", render);
+    render();
+  })();
+
+  // ---------- HARDENINGKITTY ----------
+  (function () {
+    var v = document.getElementById("view-hk");
+    v.appendChild(el("h2", { text: "HardeningKitty baseline results" }));
+    if (!hkRows.length) {
+      v.appendChild(el("div", { "class": "note", text: "No HardeningKitty report was included. Run with -RunHardeningKitty, or pass an existing report with -HardeningKittyReport <file.csv>." }));
+      return;
+    }
+    v.appendChild(el("p", { "class": "count", text: (D.hk.list ? "Finding list: " + D.hk.list + ". " : "") + "Source file: " + (D.hk.source || "") }));
+    var showPassed = false;
+    var btn = el("button", { "class": "chip", text: "Show passed checks" });
+    var tbl = dataTable([
+      { key: "_sev", title: "Result", render: function (r) { return badge(r.TestResult === "Passed" ? "Passed" : (r.SeverityFinding || r.Severity)); }, sortVal: function (r) { return sevRank(r.TestResult === "Passed" ? "Passed" : (r.SeverityFinding || r.Severity)); } },
+      { key: "ID", title: "ID", sortVal: function (r) { return Number(r.ID) || 0; } }, { key: "Category", title: "Category" }, { key: "Name", title: "Check" },
+      { key: "Result", title: "Current value", mono: true }, { key: "Recommended", title: "Recommended", mono: true }
+    ], hkRows, { rowFilter: function (r) { return showPassed || r.TestResult !== "Passed"; }, extraToolbar: [btn] });
+    btn.addEventListener("click", function () { showPassed = !showPassed; btn.classList.toggle("on"); tbl.refresh(); });
+    v.appendChild(tbl);
+  })();
+
+
+  // ---------- INVENTORY HELPERS ----------
+  var I = D.inventory || {};
+  function invSection(viewId, blocks) {
+    var v = document.getElementById(viewId);
+    blocks.forEach(function (b) {
+      v.appendChild(el("h2", { text: b.title }));
+      if (b.note) v.appendChild(el("div", { "class": "note", text: b.note }));
+      v.appendChild(b.content);
+    });
+  }
+  function kvTable(items) {
+    var tw = el("div", { "class": "table-wrap" }), tb = el("table"), body = el("tbody");
+    tb.appendChild(el("thead", null, [el("tr", null, [el("th", { text: "Item" }), el("th", { text: "Value" })])]));
+    asArray(items).forEach(function (r) { body.appendChild(el("tr", null, [el("td", { text: str(r.Item), style: "width:34%" }), el("td", { text: str(r.Value) })])); });
+    if (!asArray(items).length) { var td = el("td", { "class": "empty", text: "Not collected." }); td.colSpan = 2; body.appendChild(el("tr", null, [td])); }
+    tb.appendChild(body); tw.appendChild(tb); return tw;
+  }
+  function relatedFindings(cat) {
+    var f = findings.filter(function (x) { return x.Category === cat && x.Severity !== "Passed" && x.Severity !== "Info"; });
+    var d = el("div");
+    if (!f.length) { d.appendChild(el("div", { "class": "note", text: "No open finding in this category." })); return d; }
+    d.appendChild(dataTable([
+      { key: "Severity", title: "Severity", nowrap: true, render: function (r) { return badge(r.Severity); }, sortVal: function (r) { return sevRank(r.Severity); } },
+      { key: "ID", title: "ID", nowrap: true }, { key: "Name", title: "Finding" }, { key: "Result", title: "Result" }
+    ], f));
+    return d;
+  }
+  function yesNo(v) { return v === true ? "Yes" : v === false ? "No" : str(v); }
+  function pill(text, sev) {
+    var b = el("span", { "class": "badge sev-" + sev, text: text }); b.style.minWidth = "0";
+    if (String(text).length > 22) { b.style.whiteSpace = "normal"; b.style.textAlign = "left"; b.style.lineHeight = "1.3"; b.style.borderRadius = "8px"; }
+    return b;
+  }
+  function chipToggle(label, on, onChange) {
+    var b = el("button", { "class": "chip" + (on ? " on" : ""), type: "button", text: label });
+    b.addEventListener("click", function () { on = !on; b.classList.toggle("on", on); onChange(on); });
+    return b;
+  }
+  function card(pairs) {
+    var c = el("div", { "class": "card", style: "margin-bottom:10px" });
+    pairs.forEach(function (p) { c.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:6px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })])); });
+    return c;
+  }
+  function emptyNote(t) { return el("div", { "class": "note", text: t }); }
+  function relatedMulti(cats) {
+    var f = findings.filter(function (x) { return cats.indexOf(x.Category) >= 0 && x.Severity !== "Passed" && x.Severity !== "Info"; });
+    var d = el("div");
+    if (!f.length) { d.appendChild(el("div", { "class": "note", text: "No open finding in this category." })); return d; }
+    d.appendChild(dataTable([
+      { key: "Severity", title: "Severity", nowrap: true, render: function (r) { return badge(r.Severity); }, sortVal: function (r) { return sevRank(r.Severity); } },
+      { key: "ID", title: "ID", nowrap: true }, { key: "Name", title: "Finding" }, { key: "Result", title: "Result" }
+    ], f.sort(function (a, b) { return sevRank(a.Severity) - sevRank(b.Severity); })));
+    return d;
+  }
+  var HN = M.hostname || "host";
+  var PW = I.passwordPolicy || null, AP = I.apps || {};
+  var PWST = { "OK": "Passed", "Weak": "High", "Not set": "Medium", "Info": "Info" };
+  function passwordBlocks() {
+    if (!PW) return [{ title: "Password and lockout policy", content: emptyNote("Password policy not collected (see Method & limits).") }];
+    var weakOnly = false, t;
+    var wb = chipToggle("Weak only", false, function (on) { weakOnly = on; t.refresh(); });
+    t = dataTable([
+      { key: "Status", title: "Status", nowrap: true, render: function (r) { return pill(r.Status, PWST[r.Status] || "Info"); }, sortVal: function (r) { return r.Status === "Weak" ? 0 : r.Status === "Not set" ? 1 : r.Status === "Info" ? 2 : 3; } },
+      { key: "Source", title: "Source" }, { key: "Setting", title: "Setting" }, { key: "Value", title: "Current value", mono: true }, { key: "Recommended", title: "Recommended" }
+    ], asArray(PW.settings), { csvName: "password_policy_" + HN + ".csv", extraToolbar: [wb], rowFilter: function (r) { return !weakOnly || r.Status === "Weak" || r.Status === "Not set"; } });
+    var lp = PW.laps || {}, dm = PW.domain || null;
+    var head = card([["Local administrator password (LAPS)", (lp.product || "unknown") + (lp.backup ? " \u2014 backup to " + lp.backup : "")],
+      ["Domain policy", dm ? (dm.collected ? "Read from " + dm.name + " over LDAP" + (dm.psoCount != null ? " \u2014 " + dm.psoCount + " fine-grained policy(ies)" : " \u2014 fine-grained policies not readable with this account") : "Not read: " + (dm.note || "")) : "Not applicable (workgroup host)"]]);
+    var box = el("div"); box.appendChild(head); box.appendChild(t);
+    var ACST = { "OK": "Passed", "Never expires": "Low", "Disabled": "Info", "Password expired": "Medium", "Account expired": "Medium", "Password not required": "High", "Must change at next logon": "Medium" };
+    return [
+      { title: "Password and lockout policy", content: box, note: "Effective values (secedit export of the applied policy, LSA registry values) compared with the CIS Benchmarks Level 1 values. On a domain member, the domain account policy is also applied to the local accounts." },
+      { title: "Password state per local account (equivalent of chage -l)", content: dataTable([
+        { key: "Account", title: "Account" }, { key: "Status", title: "Status", nowrap: true, render: function (r) { return pill(r.Status, ACST[r.Status] || "Info"); } },
+        { key: "Enabled", title: "Enabled", render: function (r) { return yesNo(r.Enabled); } }, { key: "PasswordLastSet", title: "Last change", nowrap: true },
+        { key: "AgeDays", title: "Age (days)", sortVal: function (r) { return r.AgeDays == null ? -1 : r.AgeDays; } }, { key: "PasswordExpires", title: "Password expires", nowrap: true },
+        { key: "PasswordRequired", title: "Password required", render: function (r) { return r.PasswordRequired === false ? pill("No", "High") : yesNo(r.PasswordRequired); } },
+        { key: "UserMayChangePassword", title: "User may change", render: function (r) { return yesNo(r.UserMayChangePassword); } },
+        { key: "AccountExpires", title: "Account expires", nowrap: true }
+      ], asArray(PW.accounts), { csvName: "password_state_" + HN + ".csv" }), note: "Read with Get-LocalUser (no SAM on a domain controller). Click a row for the other dates (password changeable from, last logon)." }
+    ];
+  }
+
+  invSection("view-accounts", [
+    { title: "Open findings", content: relatedFindings("Accounts") },
+    { title: "Members of the local Administrators group (S-1-5-32-544)", content: dataTable([
+      { key: "Name", title: "Member" }, { key: "ObjectClass", title: "Type" }, { key: "PrincipalSource", title: "Source" }, { key: "SID", title: "SID", mono: true }
+    ], asArray(I.admins)) },
+    { title: "Local user accounts", content: dataTable([
+      { key: "Name", title: "Account" }, { key: "Enabled", title: "Enabled", render: function (r) { return yesNo(r.Enabled); } },
+      { key: "IsAdmin", title: "Admin", render: function (r) { return yesNo(r.IsAdmin); } },
+      { key: "LastLogon", title: "Last logon" }, { key: "DaysSinceLogon", title: "Days inactive", sortVal: function (r) { return r.DaysSinceLogon == null ? 1e9 : r.DaysSinceLogon; } },
+      { key: "PasswordLastSet", title: "Password last set" }, { key: "PasswordNeverExpires", title: "Never expires", render: function (r) { return yesNo(r.PasswordNeverExpires); } },
+      { key: "PasswordRequired", title: "Password required", render: function (r) { return yesNo(r.PasswordRequired); } },
+      { key: "SID", title: "SID", mono: true }
+    ], asArray(I.accounts)), note: "Local accounts of this host. Domain-wide account hygiene (stale users, Kerberoastable accounts, delegation) is audited at Active Directory level, for example with PingCastle." }
+  ].concat(passwordBlocks()).concat(M.partOfDomain && I.domainHost ? (function () {
+    var DH = I.domainHost;
+    var mp = DH.machinePassword || {};
+    return [
+      { title: "User profiles stored on this host (domain and local)", content: dataTable([
+        { key: "Account", title: "Account" }, { key: "Scope", title: "Type" }, { key: "ProfilePath", title: "Profile path", mono: true },
+        { key: "LastUse", title: "Last use", nowrap: true }, { key: "DaysSinceUse", title: "Days", sortVal: function (r) { return r.DaysSinceUse == null ? 1e9 : r.DaysSinceUse; } },
+        { key: "Loaded", title: "Loaded now", render: function (r) { return yesNo(r.Loaded); } }
+      ], asArray(DH.profiles), { csvName: "profiles_" + (M.hostname || "host") + ".csv" }), note: "Read from this host (Win32_UserProfile). Only accounts that have logged on here have a profile." },
+      { title: "Logons on this host (Security log, last " + (M.eventWindowDays || "?") + " days)", content: dataTable([
+        { key: "Account", title: "Account" }, { key: "Scope", title: "Type" }, { key: "LogonType", title: "Logon type" },
+        { key: "Result", title: "Result", render: function (r) { var b = el("span", { "class": "badge sev-" + (r.Result === "Success" ? "Passed" : "High"), text: r.Result }); b.style.minWidth = "0"; return b; } },
+        { key: "Count", title: "Count", sortVal: function (r) { return Number(r.Count) || 0; } }, { key: "First", title: "First", nowrap: true }, { key: "Last", title: "Last", nowrap: true },
+        { key: "Sources", title: "Source (IP / workstation)" }
+      ], asArray(DH.logons), { csvName: "logons_" + (M.hostname || "host") + ".csv" }),
+        note: "Events 4624 / 4625 of this host (" + str(DH.logonEventsRead) + " events read). Computer accounts and built-in service accounts are excluded." },
+      { title: "Domain membership settings", content: kvTable([
+        { Item: "Cached domain logons (CachedLogonsCount)", Value: DH.cachedLogons === null || DH.cachedLogons === undefined || DH.cachedLogons === "" ? "Not set (Windows default: 10)" : DH.cachedLogons },
+        { Item: "Machine account password change disabled", Value: mp.DisablePasswordChange === null || mp.DisablePasswordChange === undefined ? "Not set (default: No)" : (String(mp.DisablePasswordChange) === "1" ? "Yes" : "No") },
+        { Item: "Machine account password maximum age", Value: mp.MaximumPasswordAge === null || mp.MaximumPasswordAge === undefined ? "Not set (default: 30 days)" : mp.MaximumPasswordAge + " days" }
+      ]) }
+    ];
+  })() : []));
+
+  var SY = I.system || {}, TM = I.time || {}, UP = I.updates || {}, FW = I.firewall || null, NM = I.nmap || null;
+
+  // ---------- CIS BENCHMARK ----------
+  (function () {
+    var v = document.getElementById("view-cis");
+    var C = I.cis;
+    if (!C) { v.appendChild(el("div", { "class": "note", text: "CIS view not available for this run." })); return; }
+    var head = el("div", { "class": "card" });
+    [["HardeningKitty list used", (C.listUsed || "none") + (C.isCisList ? "  (CIS Benchmark list)" : "  (not a CIS list: checks are grouped by category only)")],
+     ["CIS list for this host", (C.recommendedMachine || "none") + (C.recommendedUser ? " + " + C.recommendedUser : "") + (C.recommendedAvailable ? "" : " (not found in HardeningKitty)") + (C.recommendedNote ? " \u2014 " + C.recommendedNote : "")],
+     ["Host role", C.role], ["User list (section 19) included", C.userListIncluded ? "Yes" : "No (run the *_user list as the user and pass it with -HardeningKittyUserReport)"],
+     ["CIS labels of detected data taken from", C.catalog || "no CIS list available"],
+     ["Overall CIS compliance (applicable checks)", C.compliance === null || C.compliance === undefined ? "n/a" : C.compliance + " %"]]
+      .forEach(function (p) { head.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:6px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })])); });
+    v.appendChild(el("h2", { text: "CIS Benchmark" }));
+    v.appendChild(head);
+    if (!C.isCisList) v.appendChild(el("div", { "class": "note warn", text: "HardeningKitty did not run with a CIS list. Use Run-HardenAudit.cmd -Cis (or -UseCisList) to get results numbered like the CIS Benchmark." }));
+    v.appendChild(el("div", { "class": "note", text: "Compliance per section counts only the checks that apply to this host role: recommendations marked (DC) / (DC only) on a member host, or (MS) / (MS only) on a domain controller, are shown as \u201cNot applicable\u201d. Level 1 and Level 2 are not distinguished by the HardeningKitty lists. The HardeningKitty score on the summary page is unchanged. Using CIS Benchmarks in commercial deliverables requires a CIS SecureSuite membership." }));
+
+    // overview table
+    var ov = asArray(C.sections).filter(function (s) { return s.Id !== "other" || s.Passed + s.Failed + s.NotApplicable > 0; }).map(function (s) { return { Id: s.Id, Title: s.Title, Passed: s.Passed, Failed: s.Failed, NotApplicable: s.NotApplicable, Compliance: s.Compliance }; });
+    v.appendChild(el("h3", { text: "Compliance by section" }));
+    v.appendChild(dataTable([
+      { key: "Id", title: "Section", nowrap: true }, { key: "Title", title: "Title" },
+      { key: "Passed", title: "Passed", sortVal: function (r) { return r.Passed; } }, { key: "Failed", title: "Failed", sortVal: function (r) { return r.Failed; } },
+      { key: "NotApplicable", title: "Not applicable", sortVal: function (r) { return r.NotApplicable; } },
+      { key: "Compliance", title: "Compliance", sortVal: function (r) { return r.Compliance === null ? -1 : r.Compliance; }, render: function (r) {
+          if (r.Compliance === null || r.Compliance === undefined) return "\u2014";
+          var wrap = el("div", { style: "display:flex;align-items:center;gap:8px;min-width:160px" });
+          var bar = el("div", { "class": "stack", style: "flex:1;margin:0" }); var sp = el("span", { "class": r.Compliance >= 80 ? "sev-Passed" : r.Compliance >= 50 ? "sev-Medium" : "sev-High" }); sp.style.width = r.Compliance + "%"; bar.appendChild(sp);
+          wrap.appendChild(bar); wrap.appendChild(el("span", { text: r.Compliance + " %" })); return wrap; } }
+    ], ov));
+
+    var D2 = C.detected || {};
+    function bySec(arr, id) { return asArray(arr).filter(function (r) { return r.Section === id; }); }
+    var cisCol = { key: "Cis", title: "CIS recommendation", render: function (r) { return r.Cis ? r.Cis : el("span", { "class": "count", text: "not in the CIS list" }); } };
+    var DET = [
+      { src: "accountPolicies", title: "Account and lockout policy (effective security policy)", cols: [{ key: "Setting", title: "Setting" }, { key: "Key", title: "Key", mono: true }, { key: "Value", title: "Value", mono: true }, cisCol] },
+      { src: "userRights", title: "User rights (all 45 rights, effective security policy)", cols: [{ key: "Right", title: "User right" }, { key: "Constant", title: "Constant", mono: true }, { key: "AssignedTo", title: "Assigned to" }, cisCol] },
+      { src: "securityOptions", title: "Security options (security policy and registry values)", cols: [{ key: "Path", title: "Key", mono: true }, { key: "Name", title: "Value name" }, { key: "Type", title: "Type" }, { key: "Value", title: "Value", mono: true }, cisCol] },
+      { src: "services", title: "Services (all services of the host)", cols: [{ key: "Name", title: "Service" }, { key: "DisplayName", title: "Display name" }, { key: "State", title: "State" }, { key: "StartMode", title: "Start mode" }, { key: "Account", title: "Account" }, cisCol] },
+      { src: "policiesMachine", title: "Policy registry values (HKLM\\SOFTWARE\\Policies and \u2026\\CurrentVersion\\Policies)", cols: [{ key: "Key", title: "Key", mono: true }, { key: "Name", title: "Value name" }, { key: "Value", title: "Value", mono: true }, cisCol] },
+      { src: "asr", title: "Attack Surface Reduction rules (Microsoft Defender)", cols: [{ key: "RuleId", title: "Rule ID", mono: true }, { key: "Action", title: "Action" }, cisCol] },
+      { src: "policiesUser", title: "User policy registry values (loaded user profiles)", cols: [{ key: "User", title: "User" }, { key: "Key", title: "Key", mono: true }, { key: "Name", title: "Value name" }, { key: "Value", title: "Value", mono: true }, cisCol] }
+    ];
+    var CST = { "Passed": "Passed", "Failed": "High", "Not applicable": "Info" };
+    asArray(C.sections).forEach(function (s) {
+      var extra = [];
+      if (s.Id === "9" && I.firewall) extra.push({ title: "Firewall profiles (effective)", content: dataTable([
+        { key: "Name", title: "Profile" }, { key: "Enabled", title: "Enabled" }, { key: "DefaultInboundAction", title: "Inbound" }, { key: "DefaultOutboundAction", title: "Outbound" },
+        { key: "NotifyOnListen", title: "Notify" }, { key: "AllowLocalFirewallRules", title: "Local rules merge" }, { key: "AllowLocalIPsecRules", title: "Local IPsec merge" },
+        { key: "LogFileName", title: "Log file", mono: true }, { key: "LogMaxSizeKilobytes", title: "Log size (KB)" }, { key: "LogAllowed", title: "Log allowed" }, { key: "LogBlocked", title: "Log blocked" }
+      ], asArray(I.firewall.profiles)), note: "Inbound rules and port exposure: see the Open ports tab." });
+      if (s.Id === "17") extra.push({ title: "Audit policy (all 59 subcategories + basic categories)", content: dataTable([
+        { key: "PolicyName", title: "Policy Name" }, { key: "Category", title: "Category" }, { key: "Setting", title: "Setting" }, { key: "Value", title: "Value" },
+        { key: "Recommended", title: "CIS L1 (role)" }, { key: "Status", title: "Status" }, cisCol
+      ], asArray((I.logging || {}).audit), { csvName: "cis17_audit_" + (M.hostname || "host") + ".csv" }) });
+      var hasData = s.Passed + s.Failed + s.NotApplicable > 0 || extra.length || DET.some(function (d) { return bySec(D2[d.src], s.Id).length; });
+      if (s.Id === "other" && !hasData) return;
+      var box = el("details", { "class": "finding bl-" + (s.Compliance === null ? "Info" : s.Compliance >= 80 ? "Passed" : s.Compliance >= 50 ? "Medium" : "High") });
+      if (s.Id === "1") box.open = true;
+      box.appendChild(el("summary", null, [
+        el("span", { "class": "cat", text: s.Id === "other" ? "\u2014" : "Section " + s.Id }),
+        (function () { var b = el("span", { "class": "badge sev-" + (s.Compliance === null ? "Info" : s.Compliance >= 80 ? "Passed" : s.Compliance >= 50 ? "Medium" : "High"), text: s.Compliance === null ? "n/a" : s.Compliance + " %" }); return b; })(),
+        el("span", { text: s.Title }), el("span", { "class": "cat", text: s.Passed + " passed \u2022 " + s.Failed + " failed \u2022 " + s.NotApplicable + " n/a" })
+      ]));
+      var body = el("div", { style: "padding:4px 14px 14px" });
+      body.appendChild(el("h3", { text: "Checks (HardeningKitty)" }));
+      if (asArray(s.Checks).length) body.appendChild(dataTable([
+        { key: "Status", title: "Status", nowrap: true, render: function (r) { var b = el("span", { "class": "badge sev-" + (CST[r.Status] || "Info"), text: r.Status }); b.style.minWidth = "0"; return b; } },
+        { key: "ID", title: "ID", nowrap: true, sortVal: function (r) { return String(r.ID).split(".").map(function (x) { return ("0000" + x).slice(-4); }).join("."); } },
+        { key: "Name", title: "Recommendation" }, { key: "Result", title: "Current value", mono: true }, { key: "Recommended", title: "Recommended", mono: true },
+        { key: "Severity", title: "Severity" }, { key: "Note", title: "Note" }
+      ], asArray(s.Checks), { csvName: "cis_" + s.Id + "_checks_" + (M.hostname || "host") + ".csv" }));
+      else body.appendChild(el("div", { "class": "empty", text: "No HardeningKitty check in this section for the list used." }));
+      extra.forEach(function (x) { body.appendChild(el("h3", { text: x.title })); if (x.note) body.appendChild(el("div", { "class": "note", text: x.note })); body.appendChild(x.content); });
+      DET.forEach(function (d) {
+        var rows = bySec(D2[d.src], s.Id);
+        if (!rows.length) return;
+        body.appendChild(el("h3", { text: "Detected configuration \u2014 " + d.title }));
+        body.appendChild(dataTable(d.cols, rows, { csvName: "cis_" + s.Id + "_" + d.src + "_" + (M.hostname || "host") + ".csv" }));
+      });
+      box.appendChild(body);
+      v.appendChild(box);
+    });
+  })();
+
+  // ---------- SYSTEM ----------
+  invSection("view-system", [
+    { title: "Open findings", content: relatedFindings("Time synchronization") },
+    { title: "Overview", content: kvTable(SY.overview) },
+    { title: "Operating system", content: kvTable(SY.os) },
+    { title: "Time synchronization (NTP)", content: (function () {
+      var w = el("div");
+      w.appendChild(kvTable([{ Item: "W32Time service", Value: TM.service ? TM.service.Status + " (start type: " + TM.service.StartType + ")" : "Not found" },
+                             { Item: "Effective source (w32tm /query /source)", Value: TM.source || "Not readable" }]));
+      w.appendChild(el("h3", { text: "W32Time settings (registry, including GPO policy keys)" }));
+      w.appendChild(dataTable([{ key: "Key", title: "Key" }, { key: "Name", title: "Name" }, { key: "Value", title: "Setting", mono: true }], asArray(TM.settings)));
+      w.appendChild(el("h3", { text: "w32tm /query /status" }));
+      w.appendChild(el("pre", { "class": "mono card", text: asArray(TM.status).join("\n") || "Not readable" }));
+      return w;
+    })() }
+  ]);
+
+  // ---------- UPDATES ----------
+  invSection("view-updates", [
+    { title: "Open findings", content: relatedFindings("Updates & lifecycle") },
+    { title: "Patch status", content: (function () {
+      var f = function (id) { var x = findings.filter(function (q) { return q.ID === id; })[0]; return x ? x.Result : "n/a"; };
+      return kvTable([{ Item: "Last OS update installed", Value: f("HA-6001") }, { Item: "Lifecycle", Value: f("HA-6006") },
+                      { Item: "Reboot pending", Value: f("HA-6003") }, { Item: "Update source", Value: f("HA-6005") === "n/a" ? "Windows Update / not managed by WSUS policy" : f("HA-6005") },
+                      { Item: "Windows Update service", Value: UP.wuauserv ? UP.wuauserv.Status + " (start type: " + UP.wuauserv.StartType + ")" : "n/a" }]);
+    })() },
+    { title: "Last updates (Windows Update history)", content: (function () {
+      var hideDef = true, btn = el("button", { "class": "chip on", text: "Hide Defender definition updates" }), tb;
+      tb = dataTable([
+        { key: "Date", title: "Date", nowrap: true }, { key: "Result", title: "Result", nowrap: true, render: function (r) { var s = /Failed|Aborted/.test(r.Result) ? "High" : /Succeeded/.test(r.Result) ? "Passed" : "Info"; var b = el("span", { "class": "badge sev-" + s, text: r.Result }); b.style.minWidth = "0"; return b; } },
+        { key: "Kind", title: "Type" }, { key: "KB", title: "KB", nowrap: true }, { key: "Title", title: "Title" }, { key: "Operation", title: "Operation" }, { key: "HResult", title: "HResult", mono: true, nowrap: true }
+      ], asArray(UP.history), { extraToolbar: [btn], csvName: "update_history_" + (M.hostname || "host") + ".csv",
+        rowFilter: function (r) { return !hideDef || r.Kind !== "Defender definitions / platform"; } });
+      btn.addEventListener("click", function () { hideDef = !hideDef; btn.classList.toggle("on"); tb.refresh(); });
+      return tb;
+    })(), note: "Newest first (up to 300 entries) from the Windows Update Agent. Updates installed by other tools (SCCM, manual .msu) appear in the installed hotfixes table." },
+    { title: "Installed hotfixes (Win32_QuickFixEngineering)", content: dataTable([
+      { key: "HotFixID", title: "KB" }, { key: "Description", title: "Description" }, { key: "InstalledOn", title: "Installed on", nowrap: true }, { key: "InstalledBy", title: "Installed by" }
+    ], asArray(UP.hotfixes), { csvName: "hotfixes_" + (M.hostname || "host") + ".csv" }) },
+    { title: "Windows Update policy (registry)", content: dataTable([{ key: "Key", title: "Key" }, { key: "Name", title: "Name" }, { key: "Value", title: "Value", mono: true }], asArray(UP.policy)) }
+  ]);
+
+  // ---------- OPEN PORTS ----------
+  invSection("view-ports", [
+    { title: "Open findings", content: relatedFindings("Network listeners") },
+    { title: "Summary", content: (function () {
+      var ports = asArray(I.ports), k = el("div", { "class": "grid kpi" });
+      var cnt = function (p) { return ports.filter(p).length; };
+      [["TCP listening", cnt(function (r) { return r.Protocol === "TCP"; }), "Info"], ["UDP endpoints", cnt(function (r) { return r.Protocol === "UDP"; }), "Info"],
+       ["On all interfaces", cnt(function (r) { return r.Exposure === "All interfaces"; }), "Medium"], ["Reachable (firewall)", cnt(function (r) { return r.Reachable === true; }), "High"],
+       ["Loopback only", cnt(function (r) { return r.Exposure === "Loopback"; }), "Passed"]]
+        .forEach(function (x) { k.appendChild(el("div", { "class": "card kpi" }, [el("div", { "class": "n txt-" + x[2], text: String(x[1]) }), el("div", { "class": "l", text: x[0] })])); });
+      return k;
+    })(), note: "The operating system reports every listening socket, so this list covers the whole range of 65,535 TCP and UDP ports. \u201cReachable\u201d is computed from the active Windows Firewall profile and inbound rules; confirm it with an external scan (nmap -p- from another host in scope, imported with -NmapXml)." },
+    { title: "Open ports (TCP and UDP, 0\u201365535)", content: (function () {
+      var sel = el("select");
+      [["", "All endpoints"], ["net", "Network interfaces only"], ["reach", "Reachable per firewall"]].forEach(function (o) { sel.appendChild(el("option", { value: o[0], text: o[1] })); });
+      var tb = dataTable([
+        { key: "Protocol", title: "Proto" }, { key: "LocalAddress", title: "Address", mono: true },
+        { key: "LocalPort", title: "Port", sortVal: function (r) { return Number(r.LocalPort) || 0; } },
+        { key: "Exposure", title: "Exposure" },
+        { key: "Firewall", title: "Firewall", render: function (r) { var s = str(r.Firewall); var sp = el("span", { text: s }); if (/^Reachable/.test(s)) sp.className = "txt-High"; else if (/^Not reachable|^Blocked|^Local/.test(s)) sp.className = "txt-Passed"; return sp; } },
+        { key: "ProcessName", title: "Process" }, { key: "PID", title: "PID" }, { key: "Services", title: "Service(s)" }, { key: "ProcessPath", title: "Path", mono: true }
+      ], asArray(I.ports), { extraToolbar: [sel], csvName: "open_ports_" + (M.hostname || "host") + ".csv",
+        rowFilter: function (r) { return !sel.value || (sel.value === "net" && r.Exposure !== "Loopback") || (sel.value === "reach" && r.Reachable === true); } });
+      sel.addEventListener("change", function () { tb.refresh(); });
+      return tb;
+    })() },
+    { title: "Windows Firewall profiles", content: FW ? dataTable([
+      { key: "Name", title: "Profile" }, { key: "_a", title: "Active", render: function (r) { return asArray(FW.activeProfiles).indexOf(r.Name) >= 0 ? "Yes" : "No"; } },
+      { key: "Enabled", title: "Enabled" }, { key: "DefaultInboundAction", title: "Default inbound" }, { key: "DefaultOutboundAction", title: "Default outbound" },
+      { key: "LogAllowed", title: "Log allowed" }, { key: "LogBlocked", title: "Log blocked" }
+    ], asArray(FW.profiles)) : el("div", { "class": "empty", text: "Not collected." }) },
+    { title: "Enabled inbound firewall rules (effective policy)", content: FW ? dataTable([
+      { key: "Action", title: "Action" }, { key: "Name", title: "Rule" }, { key: "Profile", title: "Profile" }, { key: "Protocol", title: "Proto" }, { key: "LocalPort", title: "Local port" },
+      { key: "Program", title: "Program", mono: true }, { key: "Service", title: "Service" }, { key: "RemoteAddress", title: "Remote address" }, { key: "Source", title: "Source" }
+    ], asArray(FW.rules), { csvName: "firewall_inbound_rules_" + (M.hostname || "host") + ".csv" }) : el("div", { "class": "empty", text: "Not collected." }) },
+    { title: "External scan (nmap)", content: NM ? dataTable([
+      { key: "Address", title: "Address" }, { key: "Protocol", title: "Proto" }, { key: "Port", title: "Port", sortVal: function (r) { return Number(r.Port) || 0; } },
+      { key: "State", title: "State" }, { key: "Service", title: "Service" }, { key: "Product", title: "Product" }
+    ], asArray(NM.ports)) : el("div", { "class": "note", text: "No external scan imported. Run nmap -p- -sS -sV -oX scan.xml <host> from another host inside the authorized scope, then use -NmapXml scan.xml." }),
+      note: NM ? "Scan: " + str(NM.scanArgs) : null }
+  ]);
+
+  var EOLST = { "End of life": "High", "End of life within 6 months": "Medium", "Supported": "Passed", "Not in the table": "Info" };
+  var eolBox = el("div");
+  (function () {
+    var oe = M.osEol || {};
+    eolBox.appendChild(card([["Operating system", oe.label || M.os || ""],
+      ["End of security updates", oe.date ? oe.date : "not in the built-in table (check Microsoft Lifecycle)"],
+      ["Status", oe.status === "eol" ? "END OF LIFE" + (oe.extended ? " \u2014 ESU licence active: " + oe.extended : " \u2014 no ESU licence found") : oe.status === "soon" ? "Ends in " + oe.daysLeft + " days" : oe.status === "supported" ? "Supported (" + oe.daysLeft + " days left)" : "Unknown"]]));
+    eolBox.appendChild(dataTable([
+      { key: "Status", title: "Status", nowrap: true, render: function (r) { return pill(r.Status, EOLST[r.Status] || "Info"); }, sortVal: function (r) { return r.Status === "End of life" ? 0 : r.Status === "End of life within 6 months" ? 1 : r.Status === "Supported" ? 2 : 3; } },
+      { key: "Component", title: "Component" }, { key: "Version", title: "Version", nowrap: true }, { key: "EndOfLife", title: "End of life", nowrap: true },
+      { key: "Detail", title: "Found as" }, { key: "Source", title: "Source" }
+    ], asArray(I.eol), { csvName: "end_of_life_" + HN + ".csv" }));
+  })();
+  invSection("view-software", [
+    { title: "Open findings", content: relatedFindings("Installed software") },
+    { title: "End of life (operating system, runtimes and servers)", content: eolBox, note: "Microsoft lifecycle for Windows; upstream end-of-life dates (built-in table, December 2026) for .NET, SQL Server, PHP, Python, Node.js, PostgreSQL, MySQL, MariaDB, Tomcat and Apache. Office, Exchange, Java 6/7 and other products are covered by the findings HA-3101 to HA-3112." },
+    { title: "Installed software", content: dataTable([
+      { key: "Name", title: "Name" }, { key: "Version", title: "Version", nowrap: true }, { key: "Publisher", title: "Publisher" },
+      { key: "InstallDate", title: "Installed" }, { key: "Scope", title: "Scope" }, { key: "Architecture", title: "Arch" }
+    ], asArray(I.software)), note: "Source: Uninstall registry keys (machine 64/32-bit and loaded user hives). Store (Appx) apps and portable executables are not listed." }
+  ]);
+
+  // ---------- APPLICATIONS & CONTAINERS ----------
+  (function () {
+    var comps = asArray(AP.components), ctrs = asArray(AP.containers), web = asArray(AP.web), dbs = asArray(AP.databases), certs = asArray(AP.certificates);
+    var dk = AP.docker || null;
+    var CST2 = { "Valid": "Passed", "Expired": "High", "Expires within 30 days": "Medium" };
+    var blocks = [
+      { title: "Open findings", content: relatedMulti(["Applications & containers"]) },
+      { title: "Platforms, servers and runtimes", content: comps.length ? dataTable([{ key: "Category", title: "Category" }, { key: "Name", title: "Component" }, { key: "Version", title: "Version", nowrap: true }, { key: "State", title: "State / service" }, { key: "Detail", title: "Detail" }], comps, { csvName: "app_components_" + HN + ".csv" })
+        : emptyNote(I.apps ? "No container platform, web server, database server or runtime found." : "Applications not collected (see Method & limits).") }
+    ];
+    if (dk && dk.present) blocks.push({ title: "Docker", content: card([["Product", dk.product + (dk.version ? " (" + dk.version + ")" : "")], ["Service", dk.service || ""],
+      ["Engine API over TCP", asArray(dk.tcp).length ? asArray(dk.tcp).join("; ") : "No (named pipe only)"], ["docker-users group", asArray(dk.groupMembers).length ? asArray(dk.groupMembers).join(", ") : "empty or absent"],
+      ["Containers listed", dk.listed ? "Yes (" + ctrs.length + ")" : "No \u2014 " + (dk.note || "")]]) });
+    if (ctrs.length) blocks.push({ title: "Containers (" + ctrs.length + ")", content: dataTable([
+      { key: "Name", title: "Name", nowrap: true }, { key: "Image", title: "Image", mono: true, nowrap: true }, { key: "Status", title: "Status" },
+      { key: "Risk", title: "Risk", render: function (r) { return r.Risk ? pill(r.Risk, "High") : ""; }, sortVal: function (r) { return r.Risk ? 0 : 1; } },
+      { key: "User", title: "User" }, { key: "Ports", title: "Published ports", mono: true, nowrap: true }, { key: "Network", title: "Network" },
+      { key: "Mounts", title: "Mounts", render: function (r) { return str(r.Mounts).replace(/;/g, "; ").replace(/>/g, " \u2192 "); } }, { key: "Created", title: "Created", nowrap: true, render: function (r) { return str(r.Created).slice(0, 16); } }
+    ], ctrs, { csvName: "containers_" + HN + ".csv" }) });
+    if (asArray(AP.wsl).length) blocks.push({ title: "WSL distributions", content: dataTable([{ key: "Distribution", title: "Distribution" }, { key: "WslVersion", title: "WSL" }, { key: "Owner", title: "User" }, { key: "Path", title: "Folder", mono: true }], asArray(AP.wsl)),
+      note: "Read from the user profiles loaded at the time of the audit (HKEY_USERS); distributions of users who are not logged on are not seen." });
+    if (asArray(AP.kubelet).length) blocks.push({ title: "Kubernetes kubelet", content: dataTable([{ key: "Config", title: "Configuration", mono: true }, { key: "AnonymousAuth", title: "Anonymous auth" }, { key: "ReadOnlyPort", title: "Read-only port" }, { key: "AuthorizationMode", title: "Authorization" }], asArray(AP.kubelet), { noDetail: true }) });
+    blocks.push({ title: "Web servers", content: web.length ? dataTable([
+      { key: "Server", title: "Server" }, { key: "Version", title: "Version", nowrap: true }, { key: "State", title: "State" }, { key: "Ports", title: "Ports" },
+      { key: "Disclosure", title: "Version disclosure", render: function (r) { return r.Disclosure && !/^hidden/.test(r.Disclosure) ? pill(r.Disclosure, "Low") : str(r.Disclosure); } },
+      { key: "LegacyTls", title: "Obsolete SSL / TLS", render: function (r) { return r.LegacyTls ? pill(r.LegacyTls, /explicit/.test(r.LegacyTls) || r.Server !== "IIS" ? "Medium" : "Low") : "none"; } },
+      { key: "DirectoryListing", title: "Directory listing", render: function (r) { return /^on/.test(r.DirectoryListing) ? pill(r.DirectoryListing, "Medium") : str(r.DirectoryListing); } },
+      { key: "Sites", title: "Sites" }
+    ], web) : emptyNote("No web server (IIS, Apache httpd, nginx, Tomcat) found.") });
+    if (asArray(AP.iisSites).length) blocks.push({ title: "IIS sites", content: dataTable([
+      { key: "Site", title: "Site" }, { key: "Bindings", title: "Bindings", mono: true },
+      { key: "Https", title: "HTTPS", render: function (r) { return r.Https ? pill("Yes", "Passed") : pill("No", "Low"); } },
+      { key: "BasicAuth", title: "Basic auth", render: function (r) { return r.BasicAuth ? pill("Yes", r.HttpOnly ? "High" : "Low") : "No"; } },
+      { key: "DirectoryListing", title: "Directory listing", render: function (r) { return r.DirectoryListing === "on" ? pill("on", "Medium") : "off"; } },
+      { key: "WebDav", title: "WebDAV", render: function (r) { return r.WebDav ? pill("Yes", "Medium") : "No"; } },
+      { key: "AppPool", title: "Application pool" }, { key: "PhysicalPath", title: "Folder", mono: true }
+    ], asArray(AP.iisSites), { csvName: "iis_sites_" + HN + ".csv" }) });
+    if (asArray(AP.iisPools).length) blocks.push({ title: "IIS application pools", content: dataTable([
+      { key: "Pool", title: "Pool" }, { key: "Identity", title: "Identity", render: function (r) { return /^LocalSystem/.test(r.Identity) ? pill(r.Identity, "High") : str(r.Identity); } },
+      { key: "Runtime", title: ".NET CLR" }, { key: "Sites", title: "Sites" }], asArray(AP.iisPools)) });
+    if (asArray(AP.schannel).length && (web.length || certs.length)) blocks.push({ title: "SSL / TLS protocols (SCHANNEL, server side)", content: dataTable([
+      { key: "Protocol", title: "Protocol" }, { key: "State", title: "Configuration" },
+      { key: "LegacyActive", title: "Assessment", render: function (r) { return r.LegacyActive ? pill("Obsolete protocol active", /explicit/.test(r.State) ? "Medium" : "Low") : /^(SSL|TLS 1\.[01])/.test(r.Protocol) ? pill("Off", "Passed") : "OK"; } }
+    ], asArray(AP.schannel), { noDetail: true }), note: "\u201cOS default\u201d: not configured in the registry. Before Windows Server 2025, TLS 1.0 and 1.1 are then enabled for server applications (IIS, HTTP.sys, RDP, SQL Server)." });
+    if (asArray(AP.php).length) blocks.push({ title: "PHP", content: dataTable([{ key: "Version", title: "Version", nowrap: true }, { key: "Path", title: "Executable", mono: true }, { key: "AllowUrlInclude", title: "allow_url_include" }, { key: "DisplayErrors", title: "display_errors" }, { key: "ExposePhp", title: "expose_php" }, { key: "Ini", title: "php.ini", mono: true }], asArray(AP.php)) });
+    blocks.push({ title: "Databases and caches", content: dbs.length ? dataTable([
+      { key: "Name", title: "Server" }, { key: "Version", title: "Version", nowrap: true }, { key: "State", title: "State" }, { key: "Ports", title: "Listening", mono: true, nowrap: true },
+      { key: "Exposure", title: "Exposure" }, { key: "Authentication", title: "Authentication" }, { key: "Encryption", title: "Encryption" },
+      { key: "Risk", title: "Risk", render: function (r) { return r.Risk ? pill(r.Risk, r.RiskSeverity || "Medium") : ""; }, sortVal: function (r) { return r.Risk ? 0 : 1; } }
+    ], dbs, { csvName: "databases_" + HN + ".csv" }) : emptyNote("No database or cache server (SQL Server, MySQL, MariaDB, PostgreSQL, Redis / Memurai, MongoDB, Elasticsearch, memcached) found.") });
+    blocks.push({ title: "Certificates of the machine (services and private keys)", content: certs.length ? dataTable([
+      { key: "Status", title: "Status", nowrap: true, render: function (r) { return pill(r.Status, CST2[r.Status] || "Info"); }, sortVal: function (r) { return r.DaysLeft; } },
+      { key: "UsedBy", title: "Used by" }, { key: "Subject", title: "Subject" }, { key: "Issuer", title: "Issuer" }, { key: "NotAfter", title: "Expires", nowrap: true },
+      { key: "Key", title: "Key", nowrap: true }, { key: "Signature", title: "Signature" },
+      { key: "Weakness", title: "Weakness", render: function (r) { return r.Weakness ? pill(r.Weakness, /RSA key|sha1|md5/i.test(r.Weakness) ? "Medium" : "Low") : ""; } },
+      { key: "Store", title: "Store" }
+    ], certs, { csvName: "certificates_" + HN + ".csv" }) : emptyNote("No machine certificate with a private key or bound to a service."),
+      note: "Stores LocalMachine\\My, WebHosting and Remote Desktop: certificates with a private key or bound to HTTPS (HTTP.sys) or RDP. Private keys are never read or exported." });
+    invSection("view-apps", blocks);
+  })();
+
+  invSection("view-shares", [
+    { title: "Open findings", content: relatedFindings("Shares & NTFS") },
+    { title: "SMB shares and share permissions", content: dataTable([
+      { key: "Share", title: "Share" }, { key: "Path", title: "Path", mono: true }, { key: "Special", title: "Admin share", render: function (r) { return yesNo(r.Special); } },
+      { key: "Account", title: "Account" }, { key: "AccessControlType", title: "Type" }, { key: "AccessRight", title: "Share right" }
+    ], asArray(I.shareAccess)) },
+    { title: "NTFS permissions (share folders and sensitive paths)", content: dataTable([
+      { key: "Path", title: "Path", mono: true }, { key: "Context", title: "Context" }, { key: "Identity", title: "Identity" },
+      { key: "Rights", title: "Rights" }, { key: "Type", title: "Type" }, { key: "Inherited", title: "Inherited", render: function (r) { return yesNo(r.Inherited); } },
+      { key: "BroadWrite", title: "Broad write", render: function (r) { return r.BroadWrite ? badge("High") : ""; } }
+    ], asArray(I.ntfs)) }
+  ]);
+
+  var L = I.logging || {};
+  var COV_STYLE = {
+    "Collected": "Passed", "Enabled - none in window": "Info", "Enabled - not sampled": "Info",
+    "Not enabled": "High", "Optional - Sysmon not installed": "Low", "Unknown": "Info"
+  };
+  function statusBadge(status) {
+    var b = el("span", { "class": "badge sev-" + (COV_STYLE[status] || "Info"), text: status });
+    b.style.minWidth = "0"; b.style.whiteSpace = "nowrap";
+    return b;
+  }
+  function fwdText(v) {
+    var s = str(v);
+    var span = el("span", { text: s });
+    if (/^No/.test(s)) span.className = "txt-High";
+    else if (/^Yes/.test(s)) span.className = "txt-Passed";
+    return span;
+  }
+  function logFilter(rows) {
+    var sel = el("select");
+    sel.appendChild(el("option", { value: "", text: "All channels" }));
+    var seen = {};
+    rows.forEach(function (r) { if (!seen[r.Channel]) { seen[r.Channel] = 1; sel.appendChild(el("option", { value: r.Channel, text: r.Channel })); } });
+    return sel;
+  }
+  var coverage = asArray(L.coverage), eventTypes = asArray(L.eventTypes), sampling = asArray(L.eventSampling), forwarders = asArray(L.forwarders);
+  var covCount = function (pred) { return coverage.filter(pred).length; };
+
+  var covSel = logFilter(coverage), covTbl;
+  covTbl = dataTable([
+    { key: "Status", title: "Status", nowrap: true, render: function (r) { return statusBadge(r.Status); } },
+    { key: "Channel", title: "Channel" },
+    { key: "EventId", title: "Event ID", nowrap: true, sortVal: function (r) { return Number(r.EventId) || 0; } },
+    { key: "Event", title: "Event" },
+    { key: "UseCase", title: "Detection use case (ATT&CK)" },
+    { key: "Count", title: "Events", sortVal: function (r) { return Number(r.Count) || 0; } },
+    { key: "LastSeen", title: "Last seen", nowrap: true },
+    { key: "Source", title: "Generated by / prerequisite" },
+    { key: "Forwarded", title: "Forwarded", render: function (r) { return fwdText(r.Forwarded); } }
+  ], coverage, { extraToolbar: [covSel], rowFilter: function (r) { return !covSel.value || r.Channel === covSel.value; } });
+  covSel.addEventListener("change", function () { covTbl.refresh(); });
+
+  var typSel = logFilter(eventTypes), keyOnly = false, typTbl;
+  var keyBtn = el("button", { "class": "chip", text: "Key events only" });
+  typTbl = dataTable([
+    { key: "Channel", title: "Channel" },
+    { key: "EventId", title: "Event ID", nowrap: true, sortVal: function (r) { return Number(r.EventId) || 0; } },
+    { key: "Description", title: "Description", render: function (r) { return r.Description ? r.Description : el("span", { "class": "count", text: "(no description in catalogue)" }); } },
+    { key: "Count", title: "Events", sortVal: function (r) { return Number(r.Count) || 0; } },
+    { key: "Newest", title: "Newest", nowrap: true }, { key: "Oldest", title: "Oldest", nowrap: true },
+    { key: "KeyEvent", title: "Key event", render: function (r) { if (!r.KeyEvent) return ""; var k = el("span", { "class": "badge sev-Low", text: "Key" }); k.style.minWidth = "0"; return k; } },
+    { key: "Forwarded", title: "Forwarded", render: function (r) { return fwdText(r.Forwarded); } }
+  ], eventTypes, { extraToolbar: [typSel, keyBtn], rowFilter: function (r) { return (!typSel.value || r.Channel === typSel.value) && (!keyOnly || r.KeyEvent); } });
+  typSel.addEventListener("change", function () { typTbl.refresh(); });
+  keyBtn.addEventListener("click", function () { keyOnly = !keyOnly; keyBtn.classList.toggle("on"); typTbl.refresh(); });
+
+  invSection("view-logging", [
+    { title: "Open findings", content: relatedFindings("Logging & detection") },
+    { title: "Can this host's events raise an alert?", content: (function () {
+      var c = el("div", { "class": "card" });
+      var agents = asArray(L.agents);
+      var fwd = agents.filter(function (a) { return a.Role === "Log forwarder / SIEM"; });
+      var edr = agents.filter(function (a) { return a.Role === "EDR / AV"; });
+      var fwdCh = {};
+      forwarders.forEach(function (f) { if (f.AgentRunning) asArray(f.Channels).forEach(function (ch) { fwdCh[ch] = 1; }); });
+      [["Local logging", L.summaryLocal],
+       ["Key detection events", coverage.length ? (covCount(function (r) { return r.Status === "Collected"; }) + " collected, " + covCount(function (r) { return /^Enabled/.test(r.Status); }) + " enabled but not seen in the window, " + covCount(function (r) { return r.Status === "Not enabled"; }) + " cannot be generated, " + covCount(function (r) { return /^Optional/.test(r.Status); }) + " optional (Sysmon) \u2014 of " + coverage.length) : "Not evaluated"],
+       ["Collection / forwarding", fwd.length ? fwd.map(function (a) { return a.Product + " (" + a.Status + ")"; }).join(", ") : (L.wef && L.wef.Configured ? "Windows Event Forwarding" : "None detected")],
+       ["Channels forwarded (parsed configuration)", Object.keys(fwdCh).length ? Object.keys(fwdCh).join(", ") : "None found in a readable configuration"],
+       ["EDR / antivirus", edr.length ? edr.map(function (a) { return a.Product + " (" + a.Status + ")"; }).join(", ") : "None detected"],
+       ["Alerting", "Cannot be proven from the host. Verify on the SIEM/EDR console (see finding HA-5009)."],
+       ["Canary event", D.canary ? ("Application log, source HardenAudit, ID 999, token " + D.canary.token + " at " + D.canary.time + ". Search this token in the SIEM.") : "Not emitted (use -EmitCanaryEvent)."]]
+        .forEach(function (p) { c.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:8px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: str(p[1]) })])); });
+      return c;
+    })() },
+    { title: "Event types collected \u2014 key detection events", content: covTbl,
+      note: "For each event needed to detect a common attack technique: is it generated by the host (audit policy, PowerShell logging, channel, Sysmon, Defender), was it seen during the last " + (M.eventWindowDays || "?") + " days, and is its channel forwarded to the SIEM? \u201cEnabled \u2014 none in window\u201d is normal for rare events (account creation, log clearing)." },
+    { title: "Event types collected \u2014 all event IDs observed (last " + (M.eventWindowDays || "?") + " days)", content: typTbl,
+      note: "Counted per channel, newest events first, capped at " + (M.eventSampleMax || "?") + " events per channel. Compare these IDs and volumes with what the SIEM receives from this host." },
+    { title: "Log forwarder configuration", content: dataTable([
+      { key: "Agent", title: "Agent" }, { key: "AgentRunning", title: "Running", render: function (r) { return yesNo(r.AgentRunning); } },
+      { key: "Status", title: "Status" }, { key: "ConfigFile", title: "Configuration", mono: true },
+      { key: "Channels", title: "Channels forwarded", render: function (r) { return r.AllChannels ? "All channels" : str(asArray(r.Channels)); } },
+      { key: "Secrets", title: "Plain-text secrets", render: function (r) { var s = asArray(r.Secrets); return s.length ? badge("High") : ""; } },
+      { key: "Note", title: "Note" }
+    ], forwarders), note: "Only channel names and the names of secret keys are extracted; secret values are never copied into the report." },
+    { title: "Event sampling", content: dataTable([
+      { key: "LogName", title: "Channel" }, { key: "Scanned", title: "Events read", sortVal: function (r) { return Number(r.Scanned) || 0; } },
+      { key: "Truncated", title: "Capped", render: function (r) { return yesNo(r.Truncated); } }, { key: "Error", title: "Error" }
+    ], sampling) },
+    { title: "Security agents detected (services)", content: dataTable([
+      { key: "Product", title: "Product" }, { key: "Role", title: "Role" }, { key: "Service", title: "Service" }, { key: "Status", title: "Status" }, { key: "StartType", title: "Start type" }
+    ], asArray(L.agents)) },
+    { title: "Event logs", content: dataTable([
+      { key: "LogName", title: "Log" }, { key: "Enabled", title: "Enabled", render: function (r) { return yesNo(r.Enabled); } },
+      { key: "MaxSizeKB", title: "Max size (KB)", sortVal: function (r) { return Number(r.MaxSizeKB) || 0; } }, { key: "LogMode", title: "Mode" },
+      { key: "RecordCount", title: "Records", sortVal: function (r) { return Number(r.RecordCount) || 0; } }, { key: "LastEvent", title: "Last event" }
+    ], asArray(L.eventLogs)) },
+    { title: "Audit policy \u2014 exhaustive (9 basic categories + 59 advanced subcategories)", content: (function () {
+      var wrap = el("div");
+      var rows = asArray(L.audit);
+      var AUD = { "Compliant": "Passed", "Missing": "Medium", "Insufficient": "Medium", "Noisy - review": "Low", "Applied - overrides subcategories": "Medium",
+                  "Ignored (subcategory override enabled)": "Info", "Enabled (not required)": "Info", "Not required": "Info", "Not configured": "Info", "Not collected": "Info" };
+      var card = el("div", { "class": "card", style: "margin-bottom:10px" });
+      var ov = L.legacyOverride === 1 ? "Enabled" : (L.legacyOverride === null || L.legacyOverride === undefined ? "Not set" : String(L.legacyOverride));
+      var gpos = L.auditSources && L.auditSources.Gpos ? asArray(L.auditSources.Gpos).join(", ") : "gpresult not available (workgroup host or not collected)";
+      [["Force subcategory settings to override categories", ov], ["GPOs in the Resultant Set of Policy", gpos],
+       ["Recommendation column", "CIS Benchmarks section 17, Level 1, for this host role (" + (M.domainRoleId >= 4 ? "domain controller" : "workstation / member server") + ")"]]
+        .forEach(function (p) { card.appendChild(el("div", { "class": "meta-item", style: "margin-bottom:6px" }, [el("div", { "class": "k", text: p[0] }), el("div", { "class": "v", text: p[1] })])); });
+      wrap.appendChild(card);
+      var catSel = el("select"); catSel.appendChild(el("option", { value: "", text: "All categories" }));
+      rows.map(function (r) { return r.Category; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).forEach(function (c) { catSel.appendChild(el("option", { value: c, text: c })); });
+      var gapOnly = false, gapBtn = el("button", { "class": "chip", text: "Gaps only" }), tbl;
+      tbl = dataTable([
+        { key: "PolicyName", title: "Policy Name" }, { key: "Category", title: "Category" }, { key: "Setting", title: "Setting" },
+        { key: "Value", title: "Value" }, { key: "Recommended", title: "CIS L1" },
+        { key: "Status", title: "Status", nowrap: true, render: function (r) { var b = el("span", { "class": "badge sev-" + (AUD[r.Status] || "Info"), text: r.Status }); b.style.minWidth = "0"; return b; } },
+        { key: "Events", title: "Main events" }
+      ], rows, { extraToolbar: [catSel, gapBtn], csvName: "audit_policy_" + (M.hostname || "host") + ".csv",
+                 rowFilter: function (r) { return (!catSel.value || r.Category === catSel.value) && (!gapOnly || /Missing|Insufficient|Noisy|Applied/.test(r.Status)); } });
+      catSel.addEventListener("change", function () { tbl.refresh(); });
+      gapBtn.addEventListener("click", function () { gapOnly = !gapOnly; gapBtn.classList.toggle("on"); tbl.refresh(); });
+      wrap.appendChild(tbl);
+      return wrap;
+    })(), note: "Same layout as a GPO report (Policy Name / Category / Setting / Value). \u201cPolicy Name\u201d is the winning GPO from gpresult; basic categories ([Simple Audit]) are ignored while the subcategory override is enabled." },
+    { title: "Log clearing events (last 30 days)", content: dataTable([
+      { key: "Time", title: "Time" }, { key: "LogName", title: "Log" }, { key: "EventId", title: "Event ID" }, { key: "User", title: "By" }
+    ], asArray(L.cleared)) }
+  ]);
+
+  // ---------- METHOD ----------
+  (function () {
+    var v = document.getElementById("view-method");
+    v.appendChild(el("h2", { text: "Method" }));
+    v.appendChild(el("p", { text: "HardenAudit wraps HardeningKitty (configuration baseline audit) and adds read-only collectors: local account inventory and password policy (local, domain, LAPS, state of each account), network listeners, installed software and end of life (operating system, runtimes and servers), applications and containers (Docker, WSL, IIS, Apache, nginx, Tomcat, databases, certificates), SMB share and NTFS permissions, and logging/detection capabilities (including the event types actually produced per channel, the coverage of key detection events and the channels forwarded to the SIEM). Extended finding IDs use the HA- prefix to avoid any collision with HardeningKitty IDs." }));
+    v.appendChild(el("h2", { text: "Limits" }));
+    ["Local view only: Active Directory, network devices and cloud services are out of scope.",
+     "Alerting cannot be proven from the endpoint. The tool only shows that events are produced and that a collector or EDR agent is present.",
+     "Agent detection relies on service names and display names; a renamed or unknown agent will not be recognised.",
+     "Software risk rules are a heuristic catalogue maintained by the auditor. Complement them with a credentialed vulnerability scan.",
+     "Listening ports do not mean reachable ports. Confirm exposure with a network scan inside the authorized scope.",
+     "Event types are counted over a limited window and capped per channel (newest events first). An event \u201cenabled \u2014 none in window\u201d can simply be rare; it is not proof of a gap.",
+     "Applications: configurations are read from their standard locations (applicationHost.config, httpd.conf, nginx.conf, server.xml, my.ini, pg_hba.conf, redis / mongod configuration). Software installed elsewhere is listed from its running process only. Containers are listed with the docker CLI when the engine answers to the account running the audit (Docker Desktop runs per user).",
+     "Password policy: the effective local policy is read with secedit; on a domain member the Default Domain Policy is read over LDAP with the account running the audit. Fine-grained password policies are readable by Domain Admins only.",
+     "End-of-life dates come from a built-in table (December 2026): confirm on the vendor lifecycle page before reporting a date to the client.",
+     "Forwarded channels are read from local forwarder configurations (Splunk UF, Winlogbeat, NXLog, Wazuh/OSSEC). WEF subscriptions and centrally managed agents (WinCollect, Azure Monitor Agent, Elastic Agent...) define their channels on the server side: confirm with the SOC."
+    ].forEach(function (t) { v.appendChild(el("div", { "class": "note", text: t })); });
+    v.appendChild(el("h2", { text: "Collection errors" }));
+    v.appendChild(dataTable([{ key: "Collector", title: "Collector" }, { key: "Message", title: "Message" }], asArray(D.errors)));
+  })();
+
+  document.getElementById("footer").textContent = "HardenAudit " + (M.toolVersion || "") + " \u2014 based on HardeningKitty (scip AG, MIT license). CONFIDENTIAL \u2014 contains security weaknesses of the audited host.";
+
+  // ---------- tabs + print ----------
+  var tabs = document.querySelectorAll("#tabs button[data-view]");
+  function show(name) {
+    tabs.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-view") === name); });
+    document.querySelectorAll("section.view").forEach(function (s) { s.classList.toggle("active", s.id === "view-" + name); });
+    var cur = document.querySelector('#tabs button[data-view="' + name + '"]');
+    if (cur) {
+      document.getElementById("page-title").textContent = cur.querySelector(".lbl").textContent;
+      var grp = cur.closest(".grp"); if (grp && grp.classList.contains("collapsed")) toggleGroup(grp, false);
+    }
+    window.scrollTo(0, 0);
+    // Keep the section in the URL hash when the page is opened as a file or a normal page.
+    // Sandboxed previews (about:srcdoc iframes) refuse history changes: navigation still works.
+    try { if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name); }
+    catch (e) { /* history not available in this viewer */ }
+  }
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } }
+  function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  // collapsible groups
+  function toggleGroup(g, collapse) {
+    g.classList.toggle("collapsed", collapse);
+    g.querySelector(".grp-h").setAttribute("aria-expanded", String(!collapse));
+  }
+  document.querySelectorAll("#tabs .grp-h").forEach(function (h) {
+    h.addEventListener("click", function () { var g = h.parentNode; toggleGroup(g, !g.classList.contains("collapsed")); });
+  });
+
+  // collapsed rail
+  var railBtn = document.getElementById("rail-btn");
+  function setRail(on) {
+    document.body.classList.toggle("rail", on);
+    railBtn.title = on ? "Expand sidebar" : "Collapse sidebar"; railBtn.setAttribute("aria-label", railBtn.title);
+    store("hardenaudit-rail", on ? "1" : "0");
+  }
+  railBtn.addEventListener("click", function () { setRail(!document.body.classList.contains("rail")); });
+  setRail(load("hardenaudit-rail") === "1");
+
+  // global search: Enter opens Findings with the query; "/" focuses the box
+  var gs = document.getElementById("gsearch");
+  function syncSearch() { var fs = document.getElementById("find-search"); if (fs && fs.value !== gs.value) { fs.value = gs.value; fs.dispatchEvent(new Event("input")); } }
+  gs.addEventListener("input", syncSearch);
+  gs.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { gs.value = ""; syncSearch(); gs.blur(); return; }
+    if (e.key !== "Enter") return;
+    syncSearch(); show("findings");
+  });
+  document.addEventListener("keydown", function (e) {
+    var t = e.target.tagName;
+    if (e.key === "/" && t !== "INPUT" && t !== "SELECT" && t !== "TEXTAREA") { e.preventDefault(); gs.focus(); }
+  });
+  // Print: whole report or the section on screen only. The page title is the report title while printing.
+  (function () {
+    var btn = document.getElementById("btn-print"), wrap = el("span", { "class": "print-wrap" });
+    btn.parentNode.insertBefore(wrap, btn); wrap.appendChild(btn);
+    btn.setAttribute("aria-haspopup", "menu"); btn.setAttribute("aria-expanded", "false");
+    var all = el("button", { type: "button", role: "menuitem" }, ["Whole report", el("small", { text: "All sections, one per page" })]);
+    var one = el("button", { type: "button", role: "menuitem" }, ["This section only", el("small", { id: "print-one-name" })]);
+    var menu = el("div", { "class": "print-menu", role: "menu", hidden: "" }, [all, one]);
+    wrap.appendChild(menu);
+    function close() { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+    function go(onlyCurrent) { close(); document.body.classList.toggle("print-one", onlyCurrent); setTimeout(function () { window.print(); }, 50); }
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (!menu.hidden) { close(); return; }
+      var cur = document.querySelector("#tabs button.active .lbl");
+      document.getElementById("print-one-name").textContent = cur ? cur.textContent : "";
+      menu.hidden = false; btn.setAttribute("aria-expanded", "true"); all.focus();
+    });
+    all.addEventListener("click", function () { go(false); });
+    one.addEventListener("click", function () { go(true); });
+    menu.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { close(); btn.focus(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); (document.activeElement === all ? one : all).focus(); }
+    });
+    document.addEventListener("click", function (e) { if (!wrap.contains(e.target)) close(); });
+    var pt = document.getElementById("page-title"), savedTitle = "";
+    window.addEventListener("beforeprint", function () {
+      savedTitle = pt.textContent;
+      if (!document.body.classList.contains("print-one")) pt.textContent = "Security audit report";
+    });
+    window.addEventListener("afterprint", function () { if (savedTitle) pt.textContent = savedTitle; document.body.classList.remove("print-one"); });
+  })();
+
+  // theme (auto follows the OS setting)
+  var themeBtns = document.querySelectorAll("#theme-switch button");
+  function setTheme(t) {
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    else document.documentElement.removeAttribute("data-theme");
+    themeBtns.forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-t") === t); });
+    store("hardenaudit-theme", t);
+  }
+  setTheme(load("hardenaudit-theme") || "auto");
+  themeBtns.forEach(function (b) { b.addEventListener("click", function () { setTheme(b.getAttribute("data-t")); }); });
+  tabs.forEach(function (b) { b.addEventListener("click", function () { show(b.getAttribute("data-view")); }); });
+  var h = location.hash.replace("#", "");
+  if (h && document.getElementById("view-" + h)) show(h);
+  window.addEventListener("hashchange", function () {
+    var n = location.hash.replace("#", "");
+    if (n && document.getElementById("view-" + n) && !document.getElementById("view-" + n).classList.contains("active")) show(n);
+  });
+  window.addEventListener("beforeprint", function () { document.querySelectorAll("details").forEach(function (d) { d.open = true; }); });
+})();
+</script>
+</body>
+</html>
