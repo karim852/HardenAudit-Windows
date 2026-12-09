@@ -5,6 +5,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]     # "Draft a new release" on GitHub also works: the files are added to it
   workflow_dispatch:
 
 permissions:

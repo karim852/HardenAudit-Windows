@@ -21,6 +21,8 @@ First public release of HardenAudit for Windows.
 - CIS Benchmark view with the HardeningKitty CIS list matching the OS.
 - Self-contained HTML report (DM Sans embedded, no external call, light / dark theme, print,
   CSV exports, global search, phone layout), findings CSV and full JSON.
+- Subtle report motion (count-up, sliding highlight, spring detail window, decoded IDs), off
+  with the reader's reduce-motion setting, in print, or with `<html data-motion="off">`.
 - Optional pseudonymization with a re-identification table kept on site.
 - Demo mode with fictional data; mocked test suite for Windows PowerShell 5.1 and PowerShell 7;
   integration test for disposable machines; GitHub Actions CI on Windows Server 2022 / 2025 and
