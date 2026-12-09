@@ -21,8 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unit tests (mocked cmdlets)
-        shell: ${{ matrix.shell }}
-        run: ./tests/Invoke-HATests.ps1
+        shell: pwsh
+        env:
+          HA_SHELL: ${{ matrix.shell }}
+        run: |
+          & $env:HA_SHELL -NoProfile -ExecutionPolicy Bypass -File ./tests/Invoke-HATests.ps1
+          exit $LASTEXITCODE
 
   package:
     name: Package and publish
