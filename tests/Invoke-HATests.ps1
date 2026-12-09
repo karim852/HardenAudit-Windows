@@ -37,7 +37,11 @@ $Script:Scenario = ''
 Function Assert-True {
     Param ([bool] $Condition, [string] $Message)
     If ($Condition) { $Script:Pass++ }
-    Else { $Script:Fail++; $Script:FailList.Add("[$($Script:Scenario)] $Message"); Write-Host "    FAIL: $Message" -ForegroundColor Red }
+    Else {
+        $Script:Fail++; $Script:FailList.Add("[$($Script:Scenario)] $Message"); Write-Host "    FAIL: $Message" -ForegroundColor Red
+        # On GitHub Actions, also raise an annotation so the failure is visible on the run page
+        If ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ("::error title=Test failure::[{0}] {1}" -f $Script:Scenario, ($Message -replace '[\r\n]+', ' ')) }
+    }
 }
 Function Assert-Equal {
     Param ($Expected, $Actual, [string] $Message)
