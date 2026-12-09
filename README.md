@@ -129,7 +129,7 @@ HardenAudit-Windows\
 
 [`docs/demo/`](docs/demo) holds the report of a **fictional** workstation, `WKS-CLIENT-A-01` in the
 `client-a.local` domain, with the weaknesses `-Demo` plants on purpose: dormant and over-privileged
-accounts, weak password policy, VNC from a user folder, Python 2 and other end-of-life software,
+accounts, weak password policy, AnyDesk listening from a Downloads folder, Python 2 and other end-of-life software,
 IIS pools running as LocalSystem, SQL Server and Redis exposed, privileged Docker containers.
 
 | File | Content |
