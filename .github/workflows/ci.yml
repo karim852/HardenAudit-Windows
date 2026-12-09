@@ -34,8 +34,11 @@ jobs:
         env:
           HA_SHELL: ${{ matrix.shell }}
         run: |
-          & $env:HA_SHELL -NoProfile -ExecutionPolicy Bypass -File ./tests/Invoke-HATests.ps1
-          exit $LASTEXITCODE
+          & $env:HA_SHELL -NoProfile -ExecutionPolicy Bypass -File ./tests/Invoke-HATests.ps1 *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\unit.txt"
+          $code = $LASTEXITCODE
+          # Surface the end of the output as annotations (readable on the run page without logs)
+          If ($code) { Get-Content "$env:RUNNER_TEMP\unit.txt" -Tail 8 | ForEach-Object { "::error title=Unit tests output::$_" } }
+          exit $code
 
       # GitHub-hosted runners are disposable VMs: the integration test seeds weaknesses on
       # them and checks that each one is detected. Uses the bundled HardeningKitty 0.9.4.
@@ -47,8 +50,10 @@ jobs:
           & $env:HA_SHELL -NoProfile -ExecutionPolicy Bypass -File ./tests/Invoke-HAIntegration.ps1 `
             -SeedWeaknesses -ConfirmDisposableMachine `
             -HardeningKittyPath "$env:GITHUB_WORKSPACE\HardeningKitty\HardeningKitty.psm1" `
-            -OutputPath "$env:RUNNER_TEMP\hardenaudit-results"
-          exit $LASTEXITCODE
+            -OutputPath "$env:RUNNER_TEMP\hardenaudit-results" *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\integration.txt"
+          $code = $LASTEXITCODE
+          If ($code) { Get-Content "$env:RUNNER_TEMP\integration.txt" -Tail 8 | ForEach-Object { "::error title=Integration output::$_" } }
+          exit $code
 
       - name: Upload reports
         if: always()

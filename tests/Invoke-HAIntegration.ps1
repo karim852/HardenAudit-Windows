@@ -52,7 +52,14 @@ Function Write-Result {
     Write-Host ("[{0}] {1}" -f $Status, $Message) -ForegroundColor $color
     $Script:Lines.Add("| $Status | $($Message -replace '\|', '/') |")
 }
-Function Assert-True { Param ([bool] $Condition, [string] $Message) If ($Condition) { $Script:Pass++; Write-Result 'PASS' $Message } Else { $Script:Fail++; Write-Result 'FAIL' $Message } }
+Function Assert-True {
+    Param ([bool] $Condition, [string] $Message)
+    If ($Condition) { $Script:Pass++; Write-Result 'PASS' $Message }
+    Else {
+        $Script:Fail++; Write-Result 'FAIL' $Message
+        If ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ('::error title=Integration failure::' + ($Message -replace '[\r\n]+', ' ')) }
+    }
+}
 Function Write-Warn { Param ([string] $Message) $Script:Warn++; Write-Result 'WARN' $Message }
 $SevRank = @{ Passed = 0; Info = 0; Low = 1; Medium = 2; High = 3; Critical = 4 }
 
