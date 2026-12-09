@@ -591,6 +591,52 @@ th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { .sheet, .sheet-backdrop { transition: none; } }
 @media print { .sheet, .sheet-backdrop { display: none !important; } }
+/* ===========================================================================
+   MOTION (optional layer): count-up, view transitions, sliding sidebar
+   highlight, spotlight on tiles, decrypted IDs, Critical glow, EOL sheen.
+   Active only when the script adds the "motion" class to <html>: never with
+   prefers-reduced-motion, never in print, never with <html data-motion="off">.
+   To go back to a static report, delete this block and the MOTION script block.
+=========================================================================== */
+.motion .tile .tv, .motion .card.score .num, .motion .card.kpi .n, .motion .seg-v { font-variant-numeric: tabular-nums; }
+.motion .scale-mark { transition: left 1.1s cubic-bezier(.22, 1, .36, 1) .12s; }
+.motion section.view.view-in { animation: ha-view-in .32s cubic-bezier(.22, 1, .36, 1) both; }
+.motion .rise { animation: ha-rise .42s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes ha-view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ha-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* detail window: spring opening */
+.motion .sheet { transform: translate(-50%, calc(-50% + 22px)) scale(.94); filter: blur(3px);
+  transition: transform .42s cubic-bezier(.34, 1.45, .64, 1), opacity .22s ease, filter .25s ease; }
+.motion .sheet.open { transform: translate(-50%, -50%); filter: none; }
+/* sidebar: one highlight that slides to the active view */
+.motion nav.tabs { position: relative; }
+.motion .nav-pill { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 11px; background: var(--mint);
+  pointer-events: none; z-index: 0; opacity: 0;
+  transition: transform .34s cubic-bezier(.34, 1.25, .64, 1), width .34s cubic-bezier(.34, 1.25, .64, 1), height .34s ease, opacity .2s; }
+.motion .nav-pill.on { opacity: 1; }
+.motion .nav-pill.instant { transition: none; }
+.motion.pill-ready nav.tabs button[data-view] { position: relative; z-index: 1; }
+.motion.pill-ready nav.tabs button[data-view].active { background: transparent; }
+/* spotlight that follows the pointer on tiles and score cards */
+.motion .tile, .motion .card.score, .motion .card.kpi { position: relative; overflow: hidden; }
+.motion .tile::after, .motion .card.score::after, .motion .card.kpi::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  transition: opacity .25s; mix-blend-mode: overlay;
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .55), transparent 70%); }
+.motion .tile:hover::after, .motion .card.score:hover::after, .motion .card.kpi:hover::after { opacity: 1; }
+/* Critical findings: slow glow on the severity bar */
+.motion details.finding.bl-Critical::before { animation: ha-crit 2.6s ease-in-out infinite; }
+@keyframes ha-crit { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 10px 2px var(--sev-critical); } }
+/* end-of-life banner: a light sheen every few seconds */
+.motion .note.eol-banner { overflow: hidden; }
+.motion .note.eol-banner::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent); transform: translateX(-120%);
+  animation: ha-sheen 4.5s ease-in-out 1s infinite; }
+@keyframes ha-sheen { 0% { transform: translateX(-120%); } 35%, 100% { transform: translateX(320%); } }
+.motion .chip-s.id.decrypting { font-variant-numeric: tabular-nums; }
+@media print {
+  .motion *, .motion *::before, .motion *::after { animation: none !important; transition: none !important; }
+  .motion .nav-pill { display: none; }
+}
 </style>
 </head>
 <body>
@@ -1939,6 +1985,143 @@ th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
     if (n && document.getElementById("view-" + n) && !document.getElementById("view-" + n).classList.contains("active")) show(n);
   });
   window.addEventListener("beforeprint", function () { document.querySelectorAll("details").forEach(function (d) { d.open = true; }); });
+  // ---------- MOTION (optional layer, see the MOTION style block) ----------
+  // Self-contained: it only watches classes set by the code above, it never changes data or
+  // layout logic. Delete this block and the MOTION style block to go back to a static report.
+  (function () {
+    var root = document.documentElement;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || root.getAttribute("data-motion") === "off" || !window.MutationObserver || !window.requestAnimationFrame) return;
+    root.classList.add("motion");
+    var live = [];          // running count-ups, finished at once before printing
+    function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+
+    // Count-up: animates the number at the start of the first text node of an element.
+    function countUp(elm, dur) {
+      var node = null;
+      for (var i = 0; i < elm.childNodes.length; i++) { if (elm.childNodes[i].nodeType === 3 && /\d/.test(elm.childNodes[i].nodeValue)) { node = elm.childNodes[i]; break; } }
+      if (!node) return;
+      var m = /^(\s*)(\d+(?:\.\d+)?)([\s\S]*)$/.exec(node.nodeValue);
+      if (!m) return;
+      var target = parseFloat(m[2]), dec = (m[2].split(".")[1] || "").length, finalText = node.nodeValue;
+      if (!target) return;
+      var job = { node: node, text: finalText, done: false }; live.push(job);
+      var t0 = null;
+      function step(ts) {
+        if (job.done) return;
+        if (t0 === null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        node.nodeValue = m[1] + (target * easeOut(p)).toFixed(dec) + m[3];
+        if (p < 1) requestAnimationFrame(step); else { node.nodeValue = finalText; job.done = true; }
+      }
+      requestAnimationFrame(step);
+    }
+    function finishAll() {
+      live.forEach(function (j) { if (!j.done) { j.done = true; j.node.nodeValue = j.text; } });
+      document.querySelectorAll(".scale-mark[data-left]").forEach(function (mk) { mk.style.left = mk.getAttribute("data-left"); });
+    }
+    window.addEventListener("beforeprint", finishAll);
+
+    // Gauges: the marker slides from the left end to its value.
+    function slideMarks(scope) {
+      scope.querySelectorAll(".scale-mark").forEach(function (mk) {
+        var to = mk.style.left; if (!to) return;
+        mk.setAttribute("data-left", to);
+        mk.style.transition = "none"; mk.style.left = "0%";
+        void mk.offsetWidth;            // apply the start position before the transition
+        mk.style.transition = "";
+        requestAnimationFrame(function () { mk.style.left = to; });
+      });
+    }
+
+    // View entered: fade the section in, cascade its first rows, count the numbers once.
+    var counted = {};
+    function enter(sec) {
+      sec.classList.remove("view-in"); void sec.offsetWidth; sec.classList.add("view-in");
+      var items = sec.querySelectorAll(".tile, .card.score, .card.kpi, details.finding, tbody tr");
+      var n = 0;
+      for (var i = 0; i < items.length && n < 24; i++) {
+        var it = items[i];
+        if (!it.offsetParent) continue;
+        it.classList.remove("rise"); it.style.animationDelay = (n * 24) + "ms"; void it.offsetWidth; it.classList.add("rise");
+        it.addEventListener("animationend", function (e) { if (e.target === this) { this.classList.remove("rise"); this.style.animationDelay = ""; } });
+        n++;
+      }
+      if (!counted[sec.id]) {
+        counted[sec.id] = true;
+        sec.querySelectorAll(".tile .tv, .card.score .num, .card.kpi .n, .seg-v").forEach(function (x) { countUp(x, 900); });
+        slideMarks(sec);
+      }
+    }
+
+    // Sidebar: one highlight that slides to the active button.
+    var nav = document.getElementById("tabs");
+    var pill = null;
+    function placePill(instant) {
+      if (!nav) return;
+      var b = nav.querySelector("button[data-view].active");
+      if (!pill) { pill = document.createElement("span"); pill.className = "nav-pill"; pill.setAttribute("aria-hidden", "true"); nav.insertBefore(pill, nav.firstChild); }
+      var r = b ? b.getBoundingClientRect() : null;
+      if (!r || !r.width || !r.height) { root.classList.remove("pill-ready"); pill.classList.remove("on"); return; }
+      var nr = nav.getBoundingClientRect();
+      pill.classList.toggle("instant", !!instant);
+      pill.style.width = r.width + "px"; pill.style.height = r.height + "px";
+      pill.style.transform = "translate(" + (r.left - nr.left + nav.scrollLeft) + "px," + (r.top - nr.top + nav.scrollTop) + "px)";
+      pill.classList.add("on"); root.classList.add("pill-ready");
+    }
+    var pillQueued = false;
+    function queuePill() { if (pillQueued) return; pillQueued = true; requestAnimationFrame(function () { pillQueued = false; placePill(false); }); }
+    window.addEventListener("resize", function () { placePill(true); });
+
+    // Detail window: the HA-xxxx identifier decodes like a terminal.
+    var GLYPHS = "ABCDEF0123456789#$%&*+/<>";
+    function decrypt(chip) {
+      if (chip.getAttribute("data-dec")) return;
+      var full = chip.textContent, pre = full.indexOf(": ") >= 0 ? full.slice(0, full.indexOf(": ") + 2) : "", body = full.slice(pre.length);
+      if (!body) return;
+      chip.setAttribute("data-dec", "1"); chip.classList.add("decrypting");
+      var t0 = null, dur = 520;
+      function step(ts) {
+        if (t0 === null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur), fixed = Math.floor(p * body.length), out = "";
+        for (var i = 0; i < body.length; i++) {
+          var c = body.charAt(i);
+          out += (i < fixed || c === "-" || c === " ") ? c : GLYPHS.charAt(Math.floor(Math.random() * GLYPHS.length));
+        }
+        chip.textContent = pre + out;
+        if (p < 1) requestAnimationFrame(step); else { chip.textContent = full; chip.classList.remove("decrypting"); }
+      }
+      requestAnimationFrame(step);
+    }
+
+    // One observer for everything: views, sidebar buttons, sheet content.
+    new MutationObserver(function (list) {
+      list.forEach(function (m) {
+        var t = m.target;
+        if (m.type === "attributes") {
+          if (t.matches && t.matches("section.view") && t.classList.contains("active") && String(m.oldValue || "").indexOf("active") < 0) enter(t);
+          else if (t.matches && t.matches("#tabs button[data-view]")) queuePill();
+          else if (t === document.body || (t.matches && t.matches("#tabs .grp"))) queuePill();
+        } else if (m.type === "childList" && t.closest && t.closest(".sheet")) {
+          var c = t.querySelector ? t.querySelector(".chip-s.id:not([data-dec])") : null;
+          if (c) decrypt(c);
+        }
+      });
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"], attributeOldValue: true, childList: true, subtree: true });
+
+    // Pointer spotlight on tiles and score cards.
+    document.addEventListener("pointermove", function (e) {
+      var c = e.target && e.target.closest ? e.target.closest(".tile, .card.score, .card.kpi") : null;
+      if (!c) return;
+      var r = c.getBoundingClientRect();
+      c.style.setProperty("--mx", (e.clientX - r.left) + "px"); c.style.setProperty("--my", (e.clientY - r.top) + "px");
+    }, { passive: true });
+
+    // Current view at load.
+    placePill(true);
+    var first = document.querySelector("section.view.active");
+    if (first) enter(first);
+  })();
 })();
 </script>
 </body>
