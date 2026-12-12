@@ -58,8 +58,6 @@ Run-HardenAudit.cmd -Pseudonymize         # names replaced, mapping kept on site
 - [Outputs and pseudonymization](#-outputs-and-pseudonymization)
 - [CLI reference](#-cli-reference)
 - [Tests](#-tests)
-- [CI and releases](#-ci-and-releases)
-- [Limits](#-limits)
 - [Credits](#-credits)
 - [Ecosystem](#-ecosystem)
 
@@ -273,34 +271,6 @@ the score formula and the output files. Exit code = number of failed assertions.
 that each one is detected; `tests\Invoke-HAOnHyperV.ps1` and `tests\sandbox\` run it in a
 Hyper-V checkpoint or Windows Sandbox. `tests\ui_audit.py` clicks through every view, tab,
 sort, export, print, theme and search of a report in Chrome.
-
----
-
-## 🏗️ CI and releases
-
-Two GitHub Actions workflows live in `.github/workflows/`:
-
-| Workflow | When | What it does |
-|---|---|---|
-| `ci.yml` | every push and pull request | unit tests and a real integration run on **Windows Server 2022 and 2025**, with **Windows PowerShell 5.1 and PowerShell 7**; builds the demo report and clicks through it in Chrome |
-| `readme-gif.yml` | report or demo changed | builds the demo report on Windows, records `docs/hardenaudit-report.gif` in Chrome and commits it with the demo files of `docs/demo` |
-| `release.yml` | every `v*` tag, or by hand from the Actions tab | unit tests on both editions, checks the tag matches the script version, packages `HardenAudit-Windows-<version>.zip`, publishes the release with `SHA256SUMS.txt` and the notes from `CHANGELOG.md` |
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
----
-
-## ⚠️ Limits
-
-- Endpoint view only: Active Directory itself (use PingCastle), network devices and cloud are out of scope.
-- Alerting cannot be proven from the host: HA-5009 lists the evidence to ask the SOC for.
-- Agent detection uses service names; software rules are a heuristic catalogue, not a credentialed vulnerability scan.
-- Event counts cover a limited window and are capped per channel.
-- Pseudonymization is best effort: review the report before sending it.
-- End-of-life tables are built in (December 2026) and need regular updates.
 
 ---
 
