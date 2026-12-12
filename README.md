@@ -69,7 +69,7 @@ Run-HardenAudit.cmd -Pseudonymize         # names replaced, mapping kept on site
 
 | | |
 |---|---|
-| OS | Windows 10 / 11 and Windows Server (CI runs on Server 2022 and 2025) |
+| OS | Tested on Windows 10, Windows 11, Windows Server 2016, 2022 and 2025 (CI runs on Server 2022 and 2025) |
 | PowerShell | Windows PowerShell 5.1 or PowerShell 7 |
 | Rights | local administrator (works without, with reduced checks) |
 | Install | none: HardeningKitty 0.9.4 is bundled, unmodified |
