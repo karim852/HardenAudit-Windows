@@ -42,6 +42,7 @@ Param (
 )
 
 $ErrorActionPreference = 'Stop'
+$env:HA_NO_OPEN = '1'    # test runs never open a browser
 $Script:Pass = 0; $Script:Fail = 0; $Script:Warn = 0
 $Script:Lines = New-Object System.Collections.Generic.List[string]
 $Script:Cleanup = New-Object System.Collections.Generic.List[object]

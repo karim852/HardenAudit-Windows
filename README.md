@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.jpg" alt="HARDENAUDIT 監査 — Windows hardening audit" width="100%">
+  <img src="docs/banner.jpg" alt="HardenAudit: Windows security hardening and audit toolkit" width="100%">
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
 <img src="https://img.shields.io/badge/Report-Offline_HTML-0ea5e9?style=flat-square">
 <img src="https://img.shields.io/badge/Install-Nothing-22c55e?style=flat-square">
 <a href="../../actions/workflows/ci.yml"><img src="../../actions/workflows/ci.yml/badge.svg"></a>
-<a href="docs/demo"><img src="https://img.shields.io/badge/Demo-Report-c8f04c?style=flat-square"></a>
+<a href="docs/demo"><img src="https://img.shields.io/badge/Demo-Report-6fb6ff?style=flat-square"></a>
 <img src="https://img.shields.io/badge/License-MIT-6b7280?style=flat-square">
 <a href="https://ko-fi.com/k0r1m"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=kofi&logoColor=white"></a>
 </p>
@@ -50,6 +50,8 @@ Run-HardenAudit.cmd -Pseudonymize         # names replaced, mapping kept on site
 
 - [Installation](#-installation)
 - [Running your first audit](#-running-your-first-audit)
+- [The console](#-the-console)
+- [The report](#-the-report)
 - [Demo report](#-demo-report)
 - [What is checked](#-what-is-checked)
 - [Event coverage](#-event-coverage)
@@ -104,22 +106,88 @@ HardenAudit-Windows\
 ## 🚀 Running your first audit
 
 1. Double-click **`Run-HardenAudit.cmd`** and accept the administrator prompt.
-2. Wait a few minutes. A summary prints in the console, the report opens in the browser and
-   the results folder opens in Explorer.
+2. Wait a few minutes. The console shows each step as it runs, then a summary; the report
+   opens in the browser and the results folder opens in Explorer.
 3. Results go to `HardenAudit_results` next to the tool (or `Desktop\HardenAudit_results`
    if that folder is read-only).
 
-```
-[*] 10:21:04 - HardenAudit is done
-[*] 10:21:04 - Your HardenAudit score (extended checks) is: 3.9. Statistics: Total checks: 96 - Passed: 61, Low: 9, Medium: 12, High: 13, Critical: 1 (+22 informational)
-[*] 10:21:04 - HTML report : C:\HardenAudit\HardenAudit_results\...\hardenaudit_WKS-CLIENT-A-01_....html
-[*] 10:21:04 - Findings CSV: ...
-[*] 10:21:04 - Data (JSON) : ...
-[?] 10:21:04 - These files are CONFIDENTIAL (security weaknesses of the host).
-```
-
 > **Only run it on hosts inside your authorized scope.** The outputs describe security
 > weaknesses of the host: handle them as confidential.
+
+---
+
+## ⌨️ The console
+
+<p align="center">
+  <img src="docs/cli.gif" alt="HardenAudit console" width="100%">
+  <br><sub>Real output of <code>-Demo</code> (fictional host). On a real run the COLLECT part shows
+  HardeningKitty and each collector, with live counts.</sub>
+</p>
+
+In an interactive console the run is animated: a scanning beam with the elapsed time on the step
+in progress (HardeningKitty shows its live check count), one line per collector, then each
+category with its counts and its High / Critical findings listed under it, and a score gauge
+that fills up at the end. When it finishes, **the report opens in the default browser**.
+
+- Works in Windows PowerShell 5.1 and PowerShell 7, in the classic console and in Windows
+  Terminal, on Windows 10 / 11 and Windows Server 2016 to 2025. 24-bit colours where the console
+  supports them (Windows 10 1703+, Windows Terminal), the 16 console colours on older ones, ASCII
+  glyphs on consoles older than Windows 10 / Server 2016 (or with `HA_ASCII=1`).
+- Plain lines, as before (one line per message and per finding), when the output is redirected
+  or logged, in CI, outside a real console (ISE, VS Code), with `NO_COLOR`, `HA_PLAIN=1` or `-Plain`.
+- The report is not opened with `-NoOpen`, in CI, when the output is redirected or with
+  `HA_NO_OPEN=1`. On Server Core (no browser) the console prints the path to copy instead.
+
+<p align="center">
+  <img src="docs/cli.png" alt="End of a run" width="80%">
+</p>
+
+---
+
+## 🖥️ The report
+
+<p align="center">
+  <img src="docs/summary.jpg" alt="Summary" width="100%">
+  <br><sub>Summary: open findings, HardeningKitty baseline, CIS compliance, both scores, the context
+  of the run and end-of-life banners.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/findings.jpg" alt="Findings" width="49%">
+  <img src="docs/finding-detail.jpg" alt="Finding detail" width="49%">
+  <br><sub>Findings in audit format, filterable by severity and category; each one opens a detail
+  window with result, risk, recommendation, references and expected evidence.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/summary-dark.jpg" alt="Summary, dark theme" width="49%">
+  <img src="docs/baseline.jpg" alt="HardeningKitty baseline" width="49%">
+  <br><sub>Dark theme (follows the system, or chosen in the sidebar) and the HardeningKitty results.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/accounts.jpg" alt="Accounts" width="49%">
+  <img src="docs/cis.jpg" alt="CIS Benchmark" width="49%">
+  <br><sub>Accounts and password policy, and the CIS view with the configuration detected for each check.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/ports.jpg" alt="Open ports" width="49%">
+  <img src="docs/shares.jpg" alt="Shares and NTFS" width="49%">
+  <br><sub>Listening ports with process, service and firewall reachability; shares and NTFS rights.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/logging.jpg" alt="Logging and detection" width="49%">
+  <img src="docs/software.jpg" alt="Software" width="49%">
+  <br><sub>Logging and detection (audit policy, event coverage, SIEM forwarding); installed software
+  and end of life.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/mobile.jpg" alt="Phone layout" width="80%">
+  <br><sub>The same report on a phone.</sub>
+</p>
 
 ---
 
@@ -221,7 +289,7 @@ table is written to `_mapping_KEEP_ON_SITE\`: **it stays with the audited organi
 
 ```powershell
 # Launcher (elevation + output folder + opens the report)
-Run-HardenAudit.cmd [-Pseudonymize] [-Cis] [-OutputPath <dir>] [-NtfsPaths D:\Shares] [-EmitCanaryEvent]
+Run-HardenAudit.cmd [-Pseudonymize] [-Cis] [-OutputPath <dir>] [-NtfsPaths D:\Shares] [-EmitCanaryEvent] [-Plain] [-NoOpen]
 
 # The audit itself, in an elevated PowerShell
 .\Invoke-HardenAudit.ps1 -RunHardeningKitty -Pseudonymize
@@ -232,6 +300,7 @@ Run-HardenAudit.cmd [-Pseudonymize] [-Cis] [-OutputPath <dir>] [-NtfsPaths D:\Sh
 .\Invoke-HardenAudit.ps1 -SkipEventSampling
 .\Invoke-HardenAudit.ps1 -NmapXml .\scan.xml
 .\Invoke-HardenAudit.ps1 -Demo -OutputPath .\demo
+.\Invoke-HardenAudit.ps1 -RunHardeningKitty -Plain -NoOpen   # plain lines, report not opened
 ```
 
 | Parameter | Effect |
@@ -247,6 +316,8 @@ Run-HardenAudit.cmd [-Pseudonymize] [-Cis] [-OutputPath <dir>] [-NtfsPaths D:\Sh
 | `-EmitCanaryEvent` | write one SIEM test event |
 | `-NmapXml` | compare with an nmap XML scan |
 | `-Demo` | fictional demo report, any OS with pwsh |
+| `-Plain` | plain console lines instead of the animated console |
+| `-NoOpen` | do not open the report in the browser at the end |
 
 If the execution policy blocks the script: `powershell -ExecutionPolicy Bypass -File .\Invoke-HardenAudit.ps1 …`
 for this session only, or sign it with your code-signing certificate.

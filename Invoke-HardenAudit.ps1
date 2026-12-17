@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     HardenAudit - extends HardeningKitty with inventory and detection checks
@@ -94,6 +94,16 @@
 .PARAMETER Demo
     Generate a report with fictional data (no collection). Works on any OS with pwsh.
 
+.PARAMETER NoOpen
+    Do not open the HTML report in the default browser at the end. The report is opened only in an
+    interactive session on Windows; never in CI, with redirected output or with HA_NO_OPEN=1. On
+    hosts without a browser (Server Core) the path of the report is printed instead.
+
+.PARAMETER Plain
+    Plain console lines (one line per message and per finding, as in HardeningKitty) instead of
+    the animated console. Plain output is also used automatically when the output is redirected,
+    in CI, outside a real console (ISE, VS Code) and when NO_COLOR or HA_PLAIN=1 is set.
+
 .EXAMPLE
     .\Invoke-HardenAudit.ps1 -RunHardeningKitty -Pseudonymize
 
@@ -122,7 +132,9 @@ Param (
     [string]   $NmapXml,
     [switch]   $UseCisList,
     [string]   $HardeningKittyUserReport,
-    [switch]   $Demo
+    [switch]   $Demo,
+    [switch]   $Plain,
+    [switch]   $NoOpen
 )
 
 Set-StrictMode -Version 2.0
@@ -427,6 +439,23 @@ $Script:SoftwareRules = @(
 
 Function Write-HAMessage {
     Param ([string] $Text, [ValidateSet('Info', 'Warning', 'Error')] [string] $Level = 'Info')
+    If ($Script:Ui) {
+        $g = $Script:Ui.G
+        $mark = @{ Warning = @($g.warn, 'warn'); Error = @($g.fail, 'high'); Info = @($g.bullet, 'dim') }[$Level]
+        # word-wrapped under the mark so long messages keep their indentation
+        $width = 79; try { $width = [Math]::Min([Console]::WindowWidth - 1, 110) } catch { }
+        $room = [Math]::Max(20, $width - 8); $lines = @(); $cur = ''
+        foreach ($w in ($Text -split ' ')) {
+            If ($cur -and ($cur.Length + 1 + $w.Length) -gt $room) { $lines += $cur; $cur = $w } Else { $cur = $(If ($cur) { "$cur $w" } Else { $w }) }
+        }
+        If ($cur) { $lines += $cur }
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            If ($i -eq 0) { $segs = @(@('     ', 'text'), $mark) } Else { $segs = @(, @('      ', 'text')) }   # (an If block would unroll the array)
+            $segs += , @((' ' + $lines[$i]), $mark[1])
+            Write-HAUi -Segs $segs
+        }
+        return
+    }
     $time = Get-Date -Format 'G'
     Switch ($Level) {
         'Warning' { Write-Host "[?] $time - $Text" -ForegroundColor Yellow }
@@ -435,10 +464,352 @@ Function Write-HAMessage {
     }
 }
 
+# ============================================================================
+#  Console: animated CLI in an interactive console, plain lines everywhere else
+#  (output redirected, CI, ISE / VS Code host, NO_COLOR, -Plain or HA_PLAIN=1).
+#  Display only: nothing here changes what is collected or written to the report.
+# ============================================================================
+
+$Script:Ui = $null
+
+# Writes colour segments @(@(text, role), ...). Kept as text because the spinner runs in its own
+# runspace, where a script block created here cannot be invoked (runspace affinity).
+$Script:HAUiWriterText = @'
+param($S, $Segs)
+foreach ($g in $Segs) {
+    If ($S.Vt) { [Console]::Write([string]$S.Ansi[$g[1]] + [string]$g[0] + [string]$S.Ansi['reset']) }
+    Else { [Console]::ForegroundColor = $S.Con[$g[1]]; [Console]::Write([string]$g[0]) }
+}
+If (-not $S.Vt) { [Console]::ForegroundColor = $S.Fg0 }
+'@
+
+Function Test-HAAnimatedConsole {
+    If ($Plain -or $env:HA_PLAIN -eq '1' -or $env:NO_COLOR -or $env:CI -or $env:GITHUB_ACTIONS -or $env:TF_BUILD) { return $false }
+    If ($Host.Name -ne 'ConsoleHost') { return $false }
+    try {
+        If ([Console]::IsOutputRedirected) { return $false }
+        If ([Console]::WindowWidth -lt 50) { return $false }
+    } catch { return $false }
+    return $true
+}
+
+Function Start-HAUi {
+    If (-not (Test-HAAnimatedConsole)) { $Script:Ui = $null; return }
+    $ui = [hashtable]::Synchronized(@{})
+    $vt = $false; try { $vt = [bool]$Host.UI.SupportsVirtualTerminal } catch { $vt = $false }
+    # 24-bit colours need Windows 10 1703+ (or Windows Terminal); older consoles use the 16 console colours
+    try { If ($vt -and -not $env:WT_SESSION -and (Test-HAIsWindows) -and [Environment]::OSVersion.Version.Build -lt 15063) { $vt = $false } } catch { }
+    $ui.Vt = $vt; $ui.Lock = New-Object -TypeName System.Object
+    $ui.Run = $true; $ui.Active = $false; $ui.Label = ''; $ui.Sub = ''; $ui.Watch = ''; $ui.Start = [DateTime]::UtcNow
+    $ui.Fg0 = [Console]::ForegroundColor; $ui.Enc0 = $null; $ui.Cursor0 = $true
+    $ui.Ascii = ($env:HA_ASCII -eq '1')
+    # consoles older than Windows 10 / Server 2016 (legacy conhost, raster fonts): ASCII glyphs
+    try { If ((Test-HAIsWindows) -and [Environment]::OSVersion.Version.Major -lt 10) { $ui.Ascii = $true } } catch { }
+    If (-not $ui.Ascii) { try { $ui.Enc0 = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $ui.Ascii = $true } }
+    try { $ui.Cursor0 = [Console]::CursorVisible } catch { }
+    $e = [char]27
+    $ui.Ansi = @{ reset = "$e[0m"; accent = "$e[38;2;111;182;255m"; strong = "$e[1;97m"; text = "$e[0;37m"; dim = "$e[0;90m"
+        ok = "$e[38;2;90;212;154m"; low = "$e[38;2;125;211;252m"; med = "$e[38;2;246;179;87m"; high = "$e[38;2;255;122;127m"; crit = "$e[38;2;201;161;245m"; warn = "$e[38;2;246;179;87m" }
+    # Classic console colours (PowerShell 5.1 window is dark blue: no Blue / DarkBlue text)
+    $ui.Con = @{ accent = 'Cyan'; strong = 'White'; text = 'Gray'; dim = 'DarkGray'; ok = 'Green'; low = 'DarkCyan'; med = 'Yellow'; high = 'Red'; crit = 'Magenta'; warn = 'Yellow' }
+    If ($ui.Ascii) {
+        $ui.G = @{ done = '+'; warn = '!'; fail = 'x'; dot = '.'; rule = '-'; full = '#'; empty = '.'; bullet = '-'; mid = '|' }
+        $comet = @('.', ':', '+', '#')
+    } Else {
+        $ui.G = @{ done = [string][char]0x25A0; warn = [string][char]0x25B2; fail = [string][char]0x00D7; dot = [string][char]0x00B7; rule = [string][char]0x2500
+            full = [string][char]0x2588; empty = [string][char]0x2591; bullet = [string][char]0x00B7; mid = [string][char]0x00B7 }
+        $comet = @([string][char]0x2591, [string][char]0x2592, [string][char]0x2593, [string][char]0x2588)
+    }
+    # Scanning beam: a 4-cell comet that sweeps an 8-cell track and comes back
+    $frames = New-Object System.Collections.Generic.List[string]
+    $track = 8
+    foreach ($dir in 1, -1) {
+        $heads = If ($dir -eq 1) { 0..($track - 1) } Else { ($track - 1)..0 }
+        foreach ($h in $heads) {
+            $cells = @(); for ($i = 0; $i -lt $track; $i++) { $cells += $ui.G.dot }
+            for ($k = 0; $k -lt 4; $k++) { $p = $h - ($k * $dir); If ($p -ge 0 -and $p -lt $track) { $cells[$p] = $comet[3 - $k] } }
+            $frames.Add(($cells -join ''))
+        }
+    }
+    $ui.Frames = $frames.ToArray()
+    $ui.WriterText = $Script:HAUiWriterText
+    $ui.Pending = New-Object System.Collections.Generic.List[object]
+    $Script:HAUiWriter = [scriptblock]::Create($Script:HAUiWriterText)
+    try { [Console]::CursorVisible = $false } catch { }
+
+    $spin = {
+        param($S)
+        $W = [scriptblock]::Create($S.WriterText)
+        $i = 0; $n = 0; $last = ''
+        while ($S.Run) {
+            If ($S.Active) {
+                [System.Threading.Monitor]::Enter($S.Lock)
+                try {
+                    If ($S.Active) {
+                        $sub = [string]$S.Sub
+                        If ($S.Watch -and ($i % 6 -eq 0)) {
+                            try {
+                                $fs = [System.IO.File]::Open($S.Watch, 'Open', 'Read', 'ReadWrite'); $sr = New-Object System.IO.StreamReader($fs); $n = 0
+                                while ($null -ne ($l = $sr.ReadLine())) { If ($l.StartsWith('ID ')) { $n++ } }
+                                $sr.Close()
+                            } catch { }
+                        }
+                        If ($S.Watch -and $n) { $sub = "$n checks" }
+                        $sec = [int][Math]::Floor(([DateTime]::UtcNow - $S.Start).TotalSeconds)
+                        $t = If ($sec -ge 60) { '{0}m{1:00}s' -f [Math]::Floor($sec / 60), ($sec % 60) } Else { "${sec}s" }
+                        $width = 79; try { $width = [Math]::Min([Console]::WindowWidth - 1, 100) } catch { }
+                        $label = [string]$S.Label; $tail = '  ' + $(If ($sub) { "$sub  " } Else { '' }) + $t
+                        $room = $width - 13 - $tail.Length
+                        If ($label.Length -gt $room) { $label = $label.Substring(0, [Math]::Max(0, $room - 1)) + '.' }
+                        $line = '  ' + $S.Frames[$i % $S.Frames.Count] + '  ' + $label + $tail
+                        [Console]::Write("`r")
+                        & $W $S @(@('  ', 'text'), @($S.Frames[$i % $S.Frames.Count], 'accent'), @("  $label", 'strong'), @($tail, 'dim'))
+                        $pad = $last.Length - $line.Length; If ($pad -gt 0) { [Console]::Write(' ' * $pad) }
+                        $last = $line; $i++
+                    }
+                } catch { } finally { [System.Threading.Monitor]::Exit($S.Lock) }
+            } Else { $last = ''; $n = 0 }
+            [System.Threading.Thread]::Sleep(80)
+        }
+    }
+    try {
+        $ui.Ps = [PowerShell]::Create()
+        [void]$ui.Ps.AddScript($spin).AddArgument($ui)
+        $ui.Handle = $ui.Ps.BeginInvoke()
+    } catch { $ui.Ps = $null }
+    $Script:Ui = $ui
+}
+
+Function Stop-HAUi {
+    $ui = $Script:Ui
+    If (-not $ui) { return }
+    $ui.Active = $false; $ui.Run = $false
+    try { If ($ui.Ps) { [void]$ui.Handle.AsyncWaitHandle.WaitOne(1000); $ui.Ps.Dispose() } } catch { }
+    try { [Console]::CursorVisible = $ui.Cursor0 } catch { }
+    try { If ($ui.Enc0) { [Console]::OutputEncoding = $ui.Enc0 } } catch { }
+    try { [Console]::ForegroundColor = $ui.Fg0 } catch { }
+    $Script:Ui = $null
+}
+
+Function Write-HAUi {
+    # Prints segments under the lock; clears the spinner line first and lets it redraw after.
+    Param ([object[]] $Segs, [switch] $NoNewLine)
+    $ui = $Script:Ui
+    [System.Threading.Monitor]::Enter($ui.Lock)
+    try {
+        If ($ui.Active) { [Console]::Write("`r" + (' ' * [Math]::Max(1, ([Console]::WindowWidth - 1))) + "`r") }
+        & $Script:HAUiWriter $ui $Segs
+        If (-not $NoNewLine) { [Console]::WriteLine() }
+    } finally { [System.Threading.Monitor]::Exit($ui.Lock) }
+}
+
+Function Write-HAUiSlow {
+    # Typewriter effect for short texts (banner only).
+    Param ([string] $Text, [string] $Role = 'text', [int] $Ms = 7)
+    foreach ($c in $Text.ToCharArray()) { Write-HAUi -Segs @(, @([string]$c, $Role)) -NoNewLine; If ($c -ne ' ') { Start-Sleep -Milliseconds $Ms } }
+}
+
+Function Format-HAUiTime {
+    Param ([double] $Seconds)
+    If ($Seconds -lt 1) { return ('{0}ms' -f [int]($Seconds * 1000)) }
+    If ($Seconds -lt 60) { return ('{0:0.0}s' -f $Seconds).Replace(',', '.') }
+    return ('{0}m{1:00}s' -f [Math]::Floor($Seconds / 60), [int]($Seconds % 60))
+}
+
+Function Show-HABanner {
+    Param ([string] $Subtitle)
+    If (-not $Script:Ui) {
+        Write-Host ''
+        Write-Host '         /----\'
+        Write-Host "        |  HA  |  HardenAudit $($Script:ToolVersion)"
+        Write-Host '         \____/   read-only hardening audit'
+        Write-Host ''
+        return
+    }
+    $b = [char]0x2588; $u = [char]0x2580; $d = [char]0x2584
+    If ($Script:Ui.Ascii) { $b = '#'; $u = "'"; $d = '.' }
+    $art = @(
+        "  $d$b$b$b$b$b$b$b$b$d  ",
+        "  $b$b      $b$b  ",
+        "  $b$b  $b$b  $b$b  ",
+        "  $u$b$d $b$b $d$b$u  ",
+        "    $u$b$d$d$b$u    ",
+        "      $u$u      "
+    )
+    $right = @(
+        $null,
+        @(, @($Subtitle, 'accent')),
+        @(@('read-only ', 'dim'), @($Script:Ui.G.mid, 'dim'), @(' nothing is changed on this host', 'dim')),
+        @(, @('', 'text')), @(, @('', 'text')), @(, @('', 'text'))
+    )
+    Write-HAUi -Segs @(, @('', 'text'))
+    for ($r = 0; $r -lt $art.Count; $r++) {
+        Write-HAUi -Segs @(@('  ', 'text'), @($art[$r], 'accent'), @('   ', 'text')) -NoNewLine
+        If ($r -eq 0) { Write-HAUiSlow -Text 'HardenAudit' -Role 'strong'; Write-HAUi -Segs @(, @("  $($Script:ToolVersion)", 'dim')) }
+        Else { Write-HAUi -Segs $right[$r] }
+        Start-Sleep -Milliseconds 45
+    }
+    Write-HAUi -Segs @(, @('', 'text'))
+}
+
+Function Show-HAUiInfo {
+    Param ([string] $Key, [string] $Value, [string] $Role = 'text', [switch] $Truncate)
+    If (-not $Script:Ui) { return }
+    If ($Truncate) {
+        $width = 79; try { $width = [Math]::Min([Console]::WindowWidth - 1, 110) } catch { }
+        If ($Value.Length -gt $width - 12) { $Value = $Value.Substring(0, [Math]::Max(1, $width - 13)) + '.' }
+    }
+    Write-HAUi -Segs @(@(('  {0,-9}' -f $Key), 'dim'), @($Value, $Role))
+}
+
+Function Show-HAUiSection {
+    Param ([string] $Title)
+    If (-not $Script:Ui) { return }
+    $w = 72; try { $w = [Math]::Min([Console]::WindowWidth - 3, 78) } catch { }
+    $t = " $Title "
+    Write-HAUi -Segs @(, @('', 'text'))
+    Write-HAUi -Segs @(@('  ', 'text'), @(($Script:Ui.G.rule * 2), 'dim'), @($t.ToUpper(), 'accent'), @(($Script:Ui.G.rule * [Math]::Max(2, $w - 2 - $t.Length)), 'dim'))
+}
+
+Function Start-HAStep {
+    Param ([string] $Label, [string] $Watch = '')
+    If (-not $Script:Ui) { Write-HAMessage -Text $Label; return }
+    $ui = $Script:Ui
+    [System.Threading.Monitor]::Enter($ui.Lock)
+    try { $ui.Label = $Label; $ui.Sub = ''; $ui.Watch = $Watch; $ui.Start = [DateTime]::UtcNow; $ui.StepStart = [DateTime]::UtcNow; $ui.Active = $true }
+    finally { [System.Threading.Monitor]::Exit($ui.Lock) }
+}
+
+Function Stop-HAStep {
+    Param ([ValidateSet('done', 'warn', 'fail')] [string] $Status = 'done', [string] $Note = '', [object[]] $NoteSegs = $null)
+    $ui = $Script:Ui
+    If (-not $ui) { return }
+    If (-not $ui.Active) { return }
+    $el = ([DateTime]::UtcNow - $ui.StepStart).TotalSeconds
+    $mark = @{ done = @($ui.G.done, 'accent'); warn = @($ui.G.warn, 'warn'); fail = @($ui.G.fail, 'high') }[$Status]
+    $width = 79; try { $width = [Math]::Min([Console]::WindowWidth - 1, 100) } catch { }
+    $label = [string]$ui.Label; $col = [Math]::Max(16, [Math]::Min(36, $width - 44))
+    If ($label.Length -gt $col - 2) { $label = $label.Substring(0, $col - 3) + '.' }
+    $lead = ' ' + ($ui.G.dot * [Math]::Max(2, $col - $label.Length)) + ' '
+    $time = Format-HAUiTime $el
+    $segs = @(@('  ', 'text'), $mark, @("  $label", 'text'), @($lead, 'dim'))
+    If ($NoteSegs) {
+        # drop the last counts when the line would wrap (the \r redraw needs one line)
+        $keep = @($NoteSegs); $len = 5 + $col + 2 + $time.Length + 2
+        while ($keep.Count -gt 1 -and ($len + (($keep | ForEach-Object { ([string]$_[0]).Length }) | Measure-Object -Sum).Sum) -gt $width) { $keep = @($keep[0..($keep.Count - 2)]) }
+        foreach ($k in $keep) { $segs += , $k }
+    } ElseIf ($Note) {
+        $room = $width - 5 - $col - 2 - $time.Length - 2
+        If ($Note.Length -gt $room) { $Note = $Note.Substring(0, [Math]::Max(0, $room - 1)) + '.' }
+        $segs += , @($Note, 'text')
+    }
+    $segs += , @("  $time", 'dim')
+    [System.Threading.Monitor]::Enter($ui.Lock)
+    try { $ui.Active = $false; [Console]::Write("`r" + (' ' * [Math]::Max(1, $width)) + "`r") } finally { [System.Threading.Monitor]::Exit($ui.Lock) }
+    Write-HAUi -Segs $segs
+    # High / Critical findings of the step, under its line
+    $max = 6
+    for ($i = 0; $i -lt [Math]::Min($ui.Pending.Count, $max); $i++) {
+        $f = $ui.Pending[$i]; $name = [string]$f[1]
+        If ($name.Length -gt $width - 20) { $name = $name.Substring(0, $width - 21) + '.' }
+        Write-HAUi -Segs @(@('       ', 'text'), @($ui.G.warn, $f[2]), @((' {0,-8}' -f $f[0]), 'dim'), @(" $name", $f[2]))
+    }
+    If ($ui.Pending.Count -gt $max) { Write-HAUi -Segs @(@('         ', 'text'), @(('+{0} more in the report' -f ($ui.Pending.Count - $max)), 'dim')) }
+    $ui.Pending.Clear()
+}
+
+Function Get-HAUiCounts {
+    # Severity counts of the findings added since index $From.
+    Param ([int] $From)
+    $c = @{ Critical = 0; High = 0; Medium = 0; Low = 0; Passed = 0; Info = 0 }
+    for ($i = $From; $i -lt $Script:Findings.Count; $i++) { $c[$Script:Findings[$i].Severity]++ }
+    return $c
+}
+
+Function Get-HAUiCountSegs {
+    Param ($Counts)
+    $segs = @(); $sep = $false
+    foreach ($p in @(@('Critical', 'crit', 'critical'), @('High', 'high', 'high'), @('Medium', 'med', 'medium'), @('Low', 'low', 'low'))) {
+        If ($Counts[$p[0]]) { If ($sep) { $segs += , @('  ', 'dim') }; $segs += , @(('{0} {1}' -f $Counts[$p[0]], $p[2]), $p[1]); $sep = $true }
+    }
+    If (-not $sep -and $Counts.Passed) { $segs += , @(('all {0} passed' -f $Counts.Passed), 'ok') }
+    ElseIf (-not $sep) { $segs += , @(('{0} info' -f $Counts.Info), 'dim') }
+    Else { $segs += , @(('  {0} ok' -f $Counts.Passed), 'dim') }
+    return , $segs     # the comma keeps a one-segment list from being unrolled
+}
+
+Function Open-HAReport {
+    # Opens the report with the default browser. $false when not wanted or not possible
+    # (CI, redirected output, no browser / no file association, e.g. Windows Server Core).
+    Param ([string] $Path)
+    If ($NoOpen -or $env:HA_NO_OPEN -eq '1' -or $env:CI -or $env:GITHUB_ACTIONS -or $env:TF_BUILD) { return $false }
+    If (-not (Test-HAIsWindows)) { return $false }
+    try { If (-not [Environment]::UserInteractive -or [Console]::IsOutputRedirected) { return $false } } catch { }
+    try { Start-Process -FilePath $Path -ErrorAction Stop; return $true } catch { return $false }
+}
+
+Function Show-HASummary {
+    Param ([double] $Score, $Counts, [int] $Scored, [string] $Html, [string] $Csv, [string] $Json, $HkData)
+    $ui = $Script:Ui
+    If (-not $ui) { return }
+    $G = $ui.G
+    Show-HAUiSection -Title 'result'
+    Write-HAUi -Segs @(, @('', 'text'))
+    # score gauge: fills up to the score while the number counts up (kept on one line: \r redraw)
+    $width = 79; try { $width = [Math]::Min([Console]::WindowWidth - 1, 100) } catch { }
+    $cells = [Math]::Max(8, [Math]::Min(30, $width - 37))
+    $verdict = If ($Score -ge 5) { @('good', 'ok') } ElseIf ($Score -ge 4) { @('sufficient', 'med') } ElseIf ($Score -ge 3) { @('insufficient', 'high') } Else { @('poor', 'crit') }
+    $fill = [int][Math]::Round((($Score - 1) / 5) * $cells)
+    $steps = 18
+    for ($s = 1; $s -le $steps; $s++) {
+        $k = 1 - [Math]::Pow(1 - $s / $steps, 3)
+        $f = [int][Math]::Round($fill * $k); $v = 1 + ($Score - 1) * $k
+        [System.Threading.Monitor]::Enter($ui.Lock)
+        try {
+            [Console]::Write("`r")
+            & $Script:HAUiWriter $ui @(@('  score    ', 'dim'), @(('{0:0.00}' -f $v).Replace(',', '.'), 'strong'), @(' / 6   ', 'dim'),
+                @(($G.full * $f), $verdict[1]), @(($G.empty * ($cells - $f)), 'dim'), @(('   ' + $(If ($s -eq $steps) { $verdict[0] } Else { ' ' * 12 })), $verdict[1]))
+        } finally { [System.Threading.Monitor]::Exit($ui.Lock) }
+        Start-Sleep -Milliseconds 28
+    }
+    [Console]::WriteLine()
+    If ($HkData -and $HkData.available -and $null -ne $HkData.score) {
+        $list = [string]$HkData.list; If ($list.Length -gt 44) { $list = $list.Substring(0, 43) + '.' }
+        Show-HAUiInfo -Key 'baseline' -Value (('{0:0.00} / 6' -f [double]$HkData.score).Replace(',', '.') + "  HardeningKitty, $list") -Truncate
+    }
+    # severity strip: one cell per finding, by severity
+    $order = @(@('Critical', 'crit'), @('High', 'high'), @('Medium', 'med'), @('Low', 'low'), @('Passed', 'ok'))
+    $total = 0; foreach ($o in $order) { $total += $Counts[$o[0]] }
+    If ($total) {
+        $segs = @(, @('  checks   ', 'dim'))
+        $bar = [Math]::Max(10, [Math]::Min(40, $width - 13))
+        foreach ($o in $order) { $n = [int][Math]::Round($Counts[$o[0]] / $total * $bar); If ($Counts[$o[0]] -and $n -lt 1) { $n = 1 }; If ($n) { $segs += , @(($G.full * $n), $o[1]) } }
+        Write-HAUi -Segs $segs
+        # legend, wrapped to the window
+        $segs = @(, @('           ', 'dim')); $used = 11
+        $items = @(); foreach ($o in $order) { $items += , @($o[1], (' {0} {1}   ' -f $Counts[$o[0]], $o[0].ToLower())) }
+        foreach ($it in $items) {
+            If ($used + 1 + $it[1].Length -gt $width) { Write-HAUi -Segs $segs; $segs = @(, @('           ', 'dim')); $used = 11 }
+            $segs += , @($G.done, $it[0]); $segs += , @($it[1], 'text'); $used += 1 + $it[1].Length
+        }
+        If ($Counts.Info) { $segs += , @(('+{0} info' -f $Counts.Info), 'dim') }
+        Write-HAUi -Segs $segs
+    }
+    Write-HAUi -Segs @(, @('', 'text'))
+    $dir = Split-Path -Path $Html -Parent
+    Show-HAUiInfo -Key 'folder' -Value $dir
+    Show-HAUiInfo -Key 'report' -Value (Split-Path -Path $Html -Leaf) -Role 'accent'
+    Show-HAUiInfo -Key 'csv' -Value (Split-Path -Path $Csv -Leaf)
+    Show-HAUiInfo -Key 'json' -Value (Split-Path -Path $Json -Leaf)
+    Write-HAUi -Segs @(, @('', 'text'))
+    Write-HAUi -Segs @(@('  ', 'text'), @($G.warn, 'warn'), @(' CONFIDENTIAL ', 'warn'), @($G.mid, 'dim'), @(' these files describe security weaknesses of the host', 'dim'))
+    Write-HAUi -Segs @(, @('', 'text'))
+}
+
 Function Add-HAError {
-    Param ([string] $Collector, [string] $Message)
+    Param ([string] $Collector, [string] $Message, [switch] $Quiet)
     $Script:Errors.Add([pscustomobject][ordered]@{ Collector = $Collector; Message = $Message })
-    Write-HAMessage -Text "$Collector - $Message" -Level Warning
+    If (-not $Quiet) { Write-HAMessage -Text "$Collector - $Message" -Level Warning }
 }
 
 Function Add-HAFinding {
@@ -478,6 +849,11 @@ Function Add-HAFinding {
         Details        = $Details
     })
 
+    If ($Script:Ui) {
+        # animated console: High and Critical are listed under their category line, the rest is counted
+        If ($Severity -eq 'High' -or $Severity -eq 'Critical') { $Script:Ui.Pending.Add(@($ID, $Name, $(If ($Severity -eq 'Critical') { 'crit' } Else { 'high' }))) }
+        return
+    }
     $marker = @{ Passed = '[+]'; Info = '[*]'; Low = '[-]'; Medium = '[$]'; High = '[!]'; Critical = '[!!]' }
     $color  = @{ Passed = 'Gray'; Info = 'White'; Low = 'Cyan'; Medium = 'Yellow'; High = 'Red'; Critical = 'Magenta' }
     $short = $Result
@@ -575,12 +951,25 @@ Function Invoke-HACollector {
     # Runs one collector; any exception is recorded and the default value returned,
     # so a failing collector never stops the whole assessment.
     Param ([string] $Name, [scriptblock] $Collector, $Default)
-    Write-HAMessage -Text "Collecting: $Name"
-    try { return (& $Collector) } catch {
+    If (-not $Script:Ui) { Write-HAMessage -Text "Collecting: $Name" } Else { Start-HAStep -Label $Name }
+    try { $out = (& $Collector); Stop-HAStep; return $out } catch {
         $Script:CollectorFailed[$Name] = $true
-        Add-HAError -Collector $Name -Message $_.Exception.Message
+        $msg = $_.Exception.Message
+        Stop-HAStep -Status fail -Note $msg
+        Add-HAError -Collector $Name -Message $msg -Quiet:([bool]$Script:Ui)
         return $Default
     }
+}
+
+Function Invoke-HACategory {
+    # Runs the checks of one category: a plain "Starting Category" line, or an animated step whose
+    # line ends with the severity counts of the findings it added (High / Critical listed below).
+    Param ([string] $Label, [scriptblock] $Checks)
+    If (-not $Script:Ui) { Write-HAMessage -Text "Starting Category $Label"; & $Checks; return }
+    $from = $Script:Findings.Count
+    Start-HAStep -Label $Label
+    & $Checks
+    Stop-HAStep -NoteSegs (Get-HAUiCountSegs (Get-HAUiCounts -From $from))
 }
 
 Function Get-HAProp {
@@ -4321,8 +4710,13 @@ Function Get-HAHardeningKittyData {
             $hkLog = Join-Path -Path $OutDir -ChildPath ("hardeningkitty_log_" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
             $hkArgs = @{ Mode = 'Audit'; Report = $true; ReportFile = $csv; Log = $true; LogFile = $hkLog; SkipMachineInformation = $true }
             If ($FileFindingList) { $hkArgs['FileFindingList'] = $FileFindingList }
-            Write-HAMessage -Text 'Running HardeningKitty (Audit mode, read-only)'
-            Invoke-HardeningKitty @hkArgs | Out-Null
+            If ($Script:Ui) {
+                Start-HAStep -Label 'HardeningKitty baseline' -Watch $hkLog
+                Invoke-HardeningKitty @hkArgs 6>$null | Out-Null     # its own console lines (Write-Host) are replaced by the step
+            } Else {
+                Write-HAMessage -Text 'Running HardeningKitty (Audit mode, read-only)'
+                Invoke-HardeningKitty @hkArgs | Out-Null
+            }
         } catch {
             Add-HAError -Collector 'HardeningKitty' -Message "Could not run HardeningKitty: $($_.Exception.Message)"
             return $data
@@ -4960,18 +5354,21 @@ Function Invoke-HAMain {
     $Script:CollectorFailed = @{}
     $Script:OsEol = $null
 
-    Write-Host ''
-    Write-Host '         /----\'
-    Write-Host "        |  HA  |  HardenAudit $($Script:ToolVersion)"
-    Write-Host '         \____/   read-only hardening audit'
-    Write-Host ''
-    Write-HAMessage -Text 'Starting HardenAudit'
+    Start-HAUi
+    try { return (Invoke-HAAssessment) }
+    finally { Stop-HAUi }
+}
+
+Function Invoke-HAAssessment {
+    Show-HABanner -Subtitle 'Windows security audit'
+    If (-not $Script:Ui) { Write-HAMessage -Text 'Starting HardenAudit' }
 
     If (-not (Test-Path -LiteralPath $OutputPath)) { New-Item -Path $OutputPath -ItemType Directory -Force | Out-Null }
     $outDir = (Resolve-Path -LiteralPath $OutputPath).Path
 
     If ($Demo) {
         Write-HAMessage -Text 'DEMO mode: fictional data, nothing is collected on this host' -Level Warning
+        If ($Script:Ui) { Show-HAUiSection -Title 'collect'; Start-HAStep -Label 'Demo data (fictional host)' }
         $demoData = Get-HADemoData
         $Script:Context = $demoData.context
         $accountInv = $demoData.accounts; $ports = $demoData.ports; $software = $demoData.software
@@ -4980,6 +5377,7 @@ Function Invoke-HAMain {
         $secPol = $demoData.secPol; $svcList = $demoData.services; $polInv = $demoData.policies; $hkUser = $demoData.hkUser
         $pwInv = $demoData.passwordPolicy; $appInv = $demoData.apps
         $eolInv = Get-HAEolInventory -Apps $appInv -Software $software
+        Stop-HAStep -Note 'WKS-CLIENT-A-01'
     } Else {
         If (-not (Test-HAIsWindows)) { throw 'HardenAudit collects data on Windows only. Use -Demo on other platforms.' }
         try { $Script:Context = Get-HAContext } catch {
@@ -4990,7 +5388,12 @@ Function Invoke-HAMain {
                 staleDays = $StaleDays; pseudonymized = [bool]$Pseudonymize; demo = $false
             }
         }
-        Write-HAMessage -Text ("Host: {0} | {1} | {2} | admin: {3}" -f $Script:Context.hostname, $Script:Context.domainRole, $Script:Context.os, $Script:Context.isAdmin)
+        If ($Script:Ui) {
+            Show-HAUiInfo -Key 'host' -Value ('{0}  {1}  {2}' -f $Script:Context.hostname, $Script:Ui.G.mid, $Script:Context.domainRole) -Role 'strong'
+            Show-HAUiInfo -Key 'system' -Value ([string]$Script:Context.os) -Truncate
+            Show-HAUiInfo -Key 'rights' -Value $(If ($Script:Context.isAdmin) { 'administrator' } Else { 'standard user (reduced checks)' }) -Role $(If ($Script:Context.isAdmin) { 'text' } Else { 'warn' })
+            Show-HAUiInfo -Key 'output' -Value $outDir
+        } Else { Write-HAMessage -Text ("Host: {0} | {1} | {2} | admin: {3}" -f $Script:Context.hostname, $Script:Context.domainRole, $Script:Context.os, $Script:Context.isAdmin) }
         If (-not $Script:Context.isAdmin) { Write-HAMessage -Text 'Not running as administrator: Security log, audit policy and some ACLs will be incomplete.' -Level Warning }
 
         If ($UseCisList -and -not $FileFindingList) {
@@ -4999,7 +5402,10 @@ Function Invoke-HAMain {
             If ($path) { $Script:FileFindingList = $path; Write-HAMessage -Text "CIS list selected for this host: $(Split-Path -Path $path -Leaf) $($rec.Note)" }
             Else { Add-HAError -Collector 'HardeningKitty' -Message 'No CIS finding list found for this OS version; the default list is used.' }
         }
+        If ($Script:Ui) { Show-HAUiSection -Title 'collect' }
         $hkData     = Get-HAHardeningKittyData -OutDir $outDir
+        If ($hkData.available) { Stop-HAStep -NoteSegs @(@(('{0} checks' -f @($hkData.rows).Count), 'text'), @(('  {0} failed' -f @($hkData.rows | Where-Object { $_.TestResult -eq 'Failed' }).Count), 'dim')) }
+        Else { Stop-HAStep -Status fail -Note 'not available (see collection errors)' }
         $hkUser     = Get-HAHardeningKittyUserData -Csv $HardeningKittyUserReport
         $accountInv = Invoke-HACollector -Name 'Accounts'             -Collector { Get-HAAccountInventory }  -Default ([ordered]@{ accounts = @(); admins = @(); skipped = 'Collection failed (see collection errors)' })
         $ports      = @(Invoke-HACollector -Name 'Network listeners'  -Collector { Get-HAListenerInventory } -Default @())
@@ -5024,24 +5430,29 @@ Function Invoke-HAMain {
         }
     }
 
-    Write-HAMessage -Text 'Starting Category Accounts';            Test-HAAccounts  -Inv $accountInv
-    Test-HAPasswordPolicy -Inv $pwInv
-    If ($Script:Context.partOfDomain -and $null -ne $domHost) { Test-HADomainHost -Inv $domHost }
-    Write-HAMessage -Text 'Starting Category Network listeners';   Test-HAListeners -Ports $ports -Firewall $fwInv -Nmap $nmapInv
-    Write-HAMessage -Text 'Starting Category Updates & lifecycle';  Test-HAUpdates   -Inv $updInv -Sys $sysInv -Esu @(If ($eolInv) { @(Get-HAVal $eolInv 'esu') })
-    Write-HAMessage -Text 'Starting Category Time synchronization'; Test-HATimeSync  -Inv $timeInv
-    Write-HAMessage -Text 'Starting Category Installed software';  Test-HASoftware  -Software $software; Test-HAEndOfLife -Inv $eolInv
-    Write-HAMessage -Text 'Starting Category Applications & containers'; Test-HAApplications -Inv $appInv
-    Write-HAMessage -Text 'Starting Category Shares & NTFS';       Test-HAShares    -Inv $shareInv
-    Write-HAMessage -Text 'Starting Category Logging & detection'
-    If ($null -ne $loggingInv) { Test-HALogging -Inv $loggingInv }
-    Else { Add-HAFinding -ID 'HA-5000' -Category 'Logging & detection' -Name 'Logging and detection not collected' -Severity Info -Result 'Collection failed (see collection errors)' -Reference 'ISO 27002:2022 8.15, 8.16' }
+    If ($Script:Ui) { Show-HAUiSection -Title 'analyse' }
+    Invoke-HACategory -Label 'Accounts' -Checks {
+        Test-HAAccounts -Inv $accountInv
+        Test-HAPasswordPolicy -Inv $pwInv
+        If ($Script:Context.partOfDomain -and $null -ne $domHost) { Test-HADomainHost -Inv $domHost }
+    }
+    Invoke-HACategory -Label 'Network listeners'         -Checks { Test-HAListeners -Ports $ports -Firewall $fwInv -Nmap $nmapInv }
+    Invoke-HACategory -Label 'Updates & lifecycle'       -Checks { Test-HAUpdates -Inv $updInv -Sys $sysInv -Esu @(If ($eolInv) { @(Get-HAVal $eolInv 'esu') }) }
+    Invoke-HACategory -Label 'Time synchronization'      -Checks { Test-HATimeSync -Inv $timeInv }
+    Invoke-HACategory -Label 'Installed software'        -Checks { Test-HASoftware -Software $software; Test-HAEndOfLife -Inv $eolInv }
+    Invoke-HACategory -Label 'Applications & containers' -Checks { Test-HAApplications -Inv $appInv }
+    Invoke-HACategory -Label 'Shares & NTFS'             -Checks { Test-HAShares -Inv $shareInv }
+    Invoke-HACategory -Label 'Logging & detection'       -Checks {
+        If ($null -ne $loggingInv) { Test-HALogging -Inv $loggingInv }
+        Else { Add-HAFinding -ID 'HA-5000' -Category 'Logging & detection' -Name 'Logging and detection not collected' -Severity Info -Result 'Collection failed (see collection errors)' -Reference 'ISO 27002:2022 8.15, 8.16' }
+    }
 
     # CIS Benchmark view (HardeningKitty results per section + detected configuration)
-    Write-HAMessage -Text 'Building the CIS Benchmark view'
+    If ($Script:Ui) { Start-HAStep -Label 'CIS Benchmark view' } Else { Write-HAMessage -Text 'Building the CIS Benchmark view' }
     $cisView = $null
     try { $cisView = Build-HACisView -Hk $hkData -HkUser $hkUser -SecPol $secPol -Services $svcList -Policies $polInv -Firewall $fwInv -Logging $loggingInv -IsDc ($Script:Context.domainRoleId -ge 4) }
     catch { Add-HAError -Collector 'CIS Benchmark' -Message $_.Exception.Message }
+    If ($cisView -and $null -ne (Get-HAVal $cisView 'compliance')) { Stop-HAStep -Note ('{0} % compliant (applicable checks)' -f (Get-HAVal $cisView 'compliance')) } Else { Stop-HAStep }
 
     # Optional SIEM canary (the only write action of the tool, opt-in).
     $canary = $null
@@ -5105,6 +5516,7 @@ Function Invoke-HAMain {
         canary    = $canary
     }
 
+    If ($Script:Ui) { Start-HAStep -Label 'Writing the report' }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $hostLabel = $Script:Context.hostname
     If ($Pseudonymize) {
@@ -5140,6 +5552,16 @@ Function Invoke-HAMain {
     [System.IO.File]::WriteAllText($csvFile, $csvText, (New-Object System.Text.UTF8Encoding($true)))   # BOM for Excel
     [System.IO.File]::WriteAllText($jsonFile, $json, (New-Object System.Text.UTF8Encoding($false)))
 
+    If ($Script:Ui) {
+        Stop-HAStep -Note ('HTML, CSV, JSON  {0} KB' -f [int]((New-Object System.IO.FileInfo($htmlFile)).Length / 1KB))
+        If ($Script:OsEol -and $Script:OsEol.status -eq 'eol') { Write-HAMessage -Text ("END OF LIFE OS: {0} - security updates ended on {1}" -f $Script:OsEol.label, $Script:OsEol.date) -Level Error }
+        If (@($meta['eolSoftware']).Count) { Write-HAMessage -Text ("End-of-life software: " + ((@($meta['eolSoftware']) | ForEach-Object { "$($_.Component) $($_.Version)" }) -join ', ')) -Level Warning }
+        Show-HASummary -Score $score -Counts $count -Scored $scored.Count -Html $htmlFile -Csv $csvFile -Json $jsonFile -HkData $hkData
+        If (Open-HAReport -Path $htmlFile) { Write-HAUi -Segs @(@('  ', 'text'), @($Script:Ui.G.done, 'accent'), @(' Opening the report in the browser...', 'dim')) }
+        ElseIf (-not $NoOpen -and (Test-HAIsWindows) -and -not $env:HA_NO_OPEN -and -not $env:CI) { Write-HAUi -Segs @(, @('  No browser available here (Server Core?): copy the HTML report to a workstation.', 'dim')) }
+        Write-HAUi -Segs @(, @('', 'text'))
+        return [pscustomobject]@{ Html = $htmlFile; Csv = $csvFile; Json = $jsonFile; Score = $score; Counts = $count }
+    }
     Write-Host ''
     Write-HAMessage -Text 'HardenAudit is done'
     Write-HAMessage -Text ("Your HardenAudit score (extended checks) is: {0}. Statistics: Total checks: {1} - Passed: {2}, Low: {3}, Medium: {4}, High: {5}, Critical: {6} (+{7} informational)" -f `
@@ -5151,6 +5573,7 @@ Function Invoke-HAMain {
     Write-HAMessage -Text "Findings CSV: $csvFile"
     Write-HAMessage -Text "Data (JSON) : $jsonFile"
     Write-HAMessage -Text 'These files are CONFIDENTIAL (security weaknesses of the host).' -Level Warning
+    If (Open-HAReport -Path $htmlFile) { Write-HAMessage -Text 'Opening the report in the default browser' }
 
     return [pscustomobject]@{ Html = $htmlFile; Csv = $csvFile; Json = $jsonFile; Score = $score; Counts = $count }
 }

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Animated console: banner, scanning beam with elapsed time on the step in progress
+  (live HardeningKitty check count), one line per collector, counts per category with the High /
+  Critical findings listed under it, score gauge and severity strip at the end. Plain lines as
+  before when the output is redirected, in CI, outside a real console, with `NO_COLOR`,
+  `HA_PLAIN=1` or `-Plain`. 24-bit colours on Windows 10 1703+ / Windows Terminal, console colours
+  before, ASCII glyphs before Windows 10 / Server 2016.
+- The report opens in the default browser at the end (`-NoOpen` to skip; never in CI or with
+  redirected output; Server Core prints the path instead). The launcher no longer opens an older
+  report when a run produced none, and no longer fails on Server Core (no `explorer.exe`).
+- Report: ice-blue accent instead of lime (sidebar, logo, buttons, host card).
+- Report: the detail window was pushed half off screen on phones and narrow windows.
+- Report: results with "; " inside parentheses are no longer cut into several rows; evidence
+  items start with a capital.
+- French Windows: the script is saved as UTF-8 with BOM so Windows PowerShell 5.1 reads the
+  non-ASCII names correctly (e.g. the French `Invité` Guest account was never matched).
+- Launcher: clear message when the `-NmapXml` file does not exist.
+
 ## 1.0.0
 
 First public release of HardenAudit for Windows.
