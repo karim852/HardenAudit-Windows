@@ -10,6 +10,7 @@
     .\Start-HardenAudit.ps1 -NmapXml .\scan.xml
     .\Start-HardenAudit.ps1 -FindingList finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv -NtfsPaths D:\Shares
     .\Start-HardenAudit.ps1 -OutputPath D:\Audit\HOST-01   # custom output folder
+    .\Start-HardenAudit.ps1 -Plain                         # plain console lines instead of the animated console
 
 .NOTES
     Results (HTML report, findings CSV, JSON data) are written to the folder the analysis is run
@@ -24,7 +25,9 @@ Param (
     [string]   $FindingList,
     [string]   $NmapXml,
     [switch]   $Cis,
-    [string]   $OutputPath
+    [string]   $OutputPath,
+    [switch]   $Plain,
+    [switch]   $NoOpen
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -65,29 +68,24 @@ If ($FindingList) {
 If ($Pseudonymize)    { $params.Pseudonymize = $true }
 If ($EmitCanaryEvent) { $params.EmitCanaryEvent = $true }
 If ($NtfsPaths.Count) { $params.NtfsPaths = $NtfsPaths }
-If ($NmapXml)         { $params.NmapXml = (Resolve-Path -LiteralPath $NmapXml).Path }
+If ($NmapXml) {
+    If (-not (Test-Path -LiteralPath $NmapXml -PathType Leaf)) { Write-Host "nmap XML file not found: $NmapXml" -ForegroundColor Red; exit 1 }
+    $params.NmapXml = (Resolve-Path -LiteralPath $NmapXml).Path
+}
+If ($Plain)           { $params.Plain = $true }
+If ($NoOpen)          { $params.NoOpen = $true }
 If ($Cis -and -not $FindingList) { $params.UseCisList = $true }
 
-Write-Host "Running all checks. Results: $OutputPath`n" -ForegroundColor Cyan
+Write-Host "Results folder: $OutputPath" -ForegroundColor DarkGray
+$started = Get-Date
 & (Join-Path -Path $here -ChildPath 'Invoke-HardenAudit.ps1') @params
 
-$report = Get-ChildItem -LiteralPath $OutputPath -Filter 'hardenaudit_*.html' -ErrorAction SilentlyContinue | Sort-Object -Property LastWriteTime | Select-Object -Last 1
+# Only a report written by THIS run is opened (an older report in the folder must not be shown
+# as the result of a run that failed). The summary itself is printed by Invoke-HardenAudit.ps1.
+$report = Get-ChildItem -LiteralPath $OutputPath -Filter 'hardenaudit_*.html' -ErrorAction SilentlyContinue |
+    Where-Object { $_.LastWriteTime -ge $started.AddSeconds(-2) } | Sort-Object -Property LastWriteTime | Select-Object -Last 1
 If ($report) {
-    $stem = [System.IO.Path]::GetFileNameWithoutExtension($report.Name)
-    $line = '=' * 72
-    Write-Host ''
-    Write-Host $line -ForegroundColor Green
-    Write-Host '  HardenAudit - analysis complete' -ForegroundColor Green
-    Write-Host $line -ForegroundColor Green
-    Write-Host ("  Results folder : {0}" -f $report.DirectoryName)
-    Write-Host ("  HTML report    : {0}" -f $report.Name)
-    foreach ($item in @(@('Findings CSV', '_findings.csv'), @('Data (JSON)', '_data.json'))) {
-        $f = Join-Path -Path $report.DirectoryName -ChildPath ($stem + $item[1])
-        If (Test-Path -LiteralPath $f) { Write-Host ("  {0,-15}: {1}" -f $item[0], (Split-Path -Path $f -Leaf)) }
-    }
-    Write-Host '  CONFIDENTIAL: these files describe security weaknesses of the host.' -ForegroundColor Yellow
-    Write-Host $line -ForegroundColor Green
-    Write-Host "`nOpening the report..." -ForegroundColor Green
-    Start-Process -FilePath $report.FullName
-    Start-Process -FilePath explorer.exe -ArgumentList "`"$($report.DirectoryName)`""
-} Else { Write-Host 'No report was produced, see the messages above.' -ForegroundColor Red; exit 1 }
+    # The report itself is opened by Invoke-HardenAudit.ps1; the folder is shown here.
+    # Server Core has no explorer.exe: the path is enough there.
+    If (-not $NoOpen) { try { Start-Process -FilePath explorer.exe -ArgumentList "`"$($report.DirectoryName)`"" -ErrorAction Stop } catch { } }
+} Else { Write-Host 'No report was produced by this run, see the messages above.' -ForegroundColor Red; exit 1 }

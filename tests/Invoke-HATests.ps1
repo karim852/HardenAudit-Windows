@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Offline test suite for HardenAudit.
@@ -80,6 +80,7 @@ $fakeEnv = @{
 }
 foreach ($k in $fakeEnv.Keys) { $savedEnv[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $fakeEnv[$k]) }
 
+$env:HA_NO_OPEN = '1'    # the scenarios must never open a browser
 Write-Host "HardenAudit test suite - PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor White
 Write-Host "Output folder: $OutRoot"
 
@@ -1079,6 +1080,19 @@ Assert-Equal '20' (Get-HAEolBranch -Component 'Node.js' -Version '20.11.1') 'EOL
 Assert-Equal '4.5.2' (Get-HAEolBranch -Component '.NET Framework' -Version '4.5.2') 'EOL branch .NET Framework 4.5.2'
 Assert-Equal 'End of life' (New-HAEolRow -Component 'PostgreSQL' -Version '12.4' -Source 't' -Now ([datetime]'2026-12-09')).Status 'PostgreSQL 12 end of life'
 Assert-Equal 'Supported' (New-HAEolRow -Component 'PHP' -Version '8.3.1' -Source 't' -Now ([datetime]'2026-12-09')).Status 'PHP 8.3 supported'
+
+Start-Scenario 'Console output'
+$env:HA_PLAIN = '1'; Start-HAUi
+Assert-True ($null -eq $Script:Ui) 'HA_PLAIN=1 keeps the plain console'
+Remove-Item -Path Env:HA_PLAIN -ErrorAction SilentlyContinue; Stop-HAUi
+$uc = Get-HAUiCounts -From 0
+Assert-Equal $Script:Findings.Count (($uc.Values | Measure-Object -Sum).Sum) 'console counts cover every finding'
+$roles = @('crit', 'high', 'med', 'low', 'ok', 'dim')
+$us = Get-HAUiCountSegs $uc
+Assert-True ($us.Count -ge 2 -and @($us | Where-Object { $roles -notcontains $_[1] }).Count -eq 0) 'console count segments use known colour roles'
+Assert-Equal 'all 3 passed' ((Get-HAUiCountSegs @{ Critical = 0; High = 0; Medium = 0; Low = 0; Passed = 3; Info = 0 })[0][0]) 'category without open finding'
+Assert-Equal '1.5s' (Format-HAUiTime 1.5) 'step time format (culture independent)'
+Assert-Equal '2m05s' (Format-HAUiTime 125) 'step time format (minutes)'
 
 # ---------------------------------------------------------------------------
 foreach ($k in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
