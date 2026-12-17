@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.jpg" alt="HARDENAUDIT 監査 — Windows hardening audit" width="100%">
+  <img src="docs/banner.jpg" alt="HardenAudit: Windows security hardening and audit toolkit" width="100%">
 </p>
 
 <p align="center">
