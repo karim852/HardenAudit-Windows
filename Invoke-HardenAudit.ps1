@@ -140,7 +140,7 @@ Param (
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Continue'
 
-$Script:ToolVersion = '1.0.0'
+$Script:ToolVersion = '1.1.0'
 $Script:Findings    = New-Object System.Collections.Generic.List[object]
 $Script:Errors      = New-Object System.Collections.Generic.List[object]
 $Script:SidCache    = @{}

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - Animated console: banner, scanning beam with elapsed time on the step in progress
   (live HardeningKitty check count), one line per collector, counts per category with the High /
