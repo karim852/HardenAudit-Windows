@@ -335,7 +335,9 @@ try {
     # -----------------------------------------------------------------------
     Write-Host "`nRun 2: -Pseudonymize -SkipEventSampling" -ForegroundColor Cyan
     $out2 = Join-Path -Path $OutputPath -ChildPath 'run2_pseudo'
-    $run2 = Invoke-Tool -ToolArgs @('-OutputPath', $out2, '-Pseudonymize', '-SkipEventSampling')
+    $args2 = @('-OutputPath', $out2, '-Pseudonymize', '-SkipEventSampling')
+    If ($HardeningKittyPath) { $args2 += @('-RunHardeningKitty', '-HardeningKittyPath', $HardeningKittyPath) }
+    $run2 = Invoke-Tool -ToolArgs $args2
     Assert-True ($run2.ExitCode -eq 0) "pseudonymized run exit code 0 ($($run2.Seconds) s)"
     $files2 = @(Get-ChildItem -LiteralPath $out2 -File | Where-Object { $_.Extension -in '.html', '.json', '.csv' })
     Assert-True ($files2.Count -eq 3) 'pseudonymized outputs produced'
@@ -344,6 +346,8 @@ try {
     If ($seeded.Admin) { Assert-True ($text2 -notmatch $seed.Admin) "account '$($seed.Admin)' absent from pseudonymized outputs" }
     If ($cs.PartOfDomain) { Assert-True ($text2 -notmatch [regex]::Escape($cs.Domain)) 'domain name absent from pseudonymized outputs' }
     Assert-True (Test-Path -LiteralPath (Join-Path -Path $out2 -ChildPath '_mapping_KEEP_ON_SITE')) 'mapping kept in a separate folder'
+    Assert-True (@(Get-ChildItem -LiteralPath $out2 -File -Filter 'hardeningkitty_*').Count -eq 0) 'no raw HardeningKitty file next to the pseudonymized report'
+    If ($HardeningKittyPath) { Assert-True (@(Get-ChildItem -LiteralPath (Join-Path -Path $out2 -ChildPath '_mapping_KEEP_ON_SITE') -File -Filter 'hardeningkitty_*').Count -eq 2) 'raw HardeningKitty report and log kept with the mapping' }
     Assert-True ($run2.Seconds -le $run1.Seconds + 30) "-SkipEventSampling is not slower ($($run2.Seconds) s vs $($run1.Seconds) s)"
 }
 catch { $Script:Fail++; Write-Result 'FAIL' "unexpected error: $($_.Exception.Message)" }

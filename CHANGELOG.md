@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.1
+
+Wrong results fixed:
+
+- HA-6001: Store apps, vendor drivers and applications (Office, SQL Server, .NET) in the update
+  history counted as an OS update, so a host without Windows patches for months could be "Passed".
+- HA-1105: Windows LAPS set through Intune or the local configuration was not detected. The policy
+  keys are now read in Microsoft's order; the first one with a setting wins.
+- Firewall: a block rule limited to some remote addresses marked the port as blocked for everyone.
+- HA-1008: when the Administrators group holds an orphaned SID (ADSI fallback), domain and Entra ID
+  administrators were not listed.
+- Dates were wrong with some regional settings (Saudi Arabia, Iran, Thailand; Denmark and Finland
+  for the time), in the report, in the file names and in every age computed from them.
+
+Robustness and confidentiality:
+
+- One check that fails no longer stops the run without a report: it is listed in the collection
+  errors and the other categories are assessed.
+- With `-Pseudonymize`, HardeningKitty's own report and log (real names) are moved to
+  `_mapping_KEEP_ON_SITE`. With 1.1.0 they stayed next to the report: remove them before sharing.
+- `Run-HardenAudit.cmd`: options and folders with spaces work after the elevation prompt.
+
+Tables (December 2026):
+
+- 7-Zip older than 25.00 (CVE-2025-11001, CVE-2025-11002).
+- Windows 11 26H1 and 26H2, 25H2 Enterprise date, IoT Enterprise LTSC 2024, Windows Server 2025
+  (14 November 2034) and Windows Server 23H2.
+- New branches for PHP, Python, Node.js, PostgreSQL, MySQL, MariaDB, Tomcat 9, SQL Server 2025, .NET 11.
+
+Tests: 1.1.0 fails more than 50 of the new assertions. The integration test on real Windows also runs
+HardeningKitty in pseudonymized mode, and the launcher is tested with spaces and `&`.
+
 ## 1.1.0
 
 - Animated console: banner, scanning beam with elapsed time on the step in progress

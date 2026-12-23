@@ -214,9 +214,9 @@ report or the demo changes; locally: `.\Invoke-HardenAudit.ps1 -Demo -OutputPath
 | Area | Checks (IDs `HA-xxxx`) |
 |---|---|
 | 👤 **Accounts** | Administrators members (by SID, works on localized Windows), local admin accounts, dormant accounts (45 days by default, CIS v8 5.3), non-expiring and not-required passwords, old passwords, orphaned SIDs, domain groups with local admin rights; on domain members: profiles, logons from the Security log, cached logons, machine account password |
-| 🔑 **Password policy** | Effective local policy (secedit) and LSA settings against CIS Level 1 (length, complexity, history, ages, lockout, reversible encryption, LM hash, blank passwords, LmCompatibilityLevel); Default Domain Policy over LDAP (read-only) and fine-grained policies when readable; Windows LAPS and legacy LAPS; password state of every local account (Windows equivalent of `chage -l`) · HA-1101 to HA-1107 |
+| 🔑 **Password policy** | Effective local policy (secedit) and LSA settings against CIS Level 1 (length, complexity, history, ages, lockout, reversible encryption, LM hash, blank passwords, LmCompatibilityLevel); Default Domain Policy over LDAP (read-only) and fine-grained policies when readable; Windows LAPS (Intune, Group Policy or local configuration) and legacy LAPS; password state of every local account (Windows equivalent of `chage -l`) · HA-1101 to HA-1107 |
 | 🌐 **Network** | TCP / UDP listeners with process, path and service; risky services (FTP, Telnet, TFTP, VNC, SNMP, RDP, databases, remote tools, LLMNR, NetBIOS, WinRM HTTP); listeners running from user-writable folders; firewall reachability per port; optional nmap comparison |
-| 📦 **Software** | Machine and user hives; vulnerable or end-of-life rules (Office ≤ 2019, SQL Server ≤ 2014, Python 2, WinRAR < 7.13, 7-Zip < 24.09, PuTTY < 0.81, RMM tools…) |
+| 📦 **Software** | Machine and user hives; vulnerable or end-of-life rules (Office ≤ 2019, SQL Server ≤ 2014, Python 2, WinRAR < 7.13, 7-Zip < 25.00, PuTTY < 0.81, RMM tools…) |
 | ⏳ **End of life** | Red banner when the OS is out of support (ESU licences detected); support ending within 6 months; table for .NET / .NET Framework, SQL Server, PHP, Python, Node.js, PostgreSQL, MySQL, MariaDB, Tomcat, Apache httpd · HA-6006, HA-3201 |
 | 🧱 **Applications & containers** | Docker (TCP API 2375/2376, docker-users, privileged containers, engine socket and host mounts), WSL, Windows containers, Hyper-V, kubelet; IIS (bindings, HTTPS, directory browsing, Basic auth, WebDAV, pool identities, version headers), Apache, nginx, Tomcat (clear-text tomcat-users.xml); SCHANNEL protocols; SQL Server, MySQL / MariaDB, PostgreSQL, Redis / Memurai, MongoDB, Elasticsearch, memcached; PHP; machine certificates · HA-8001 to HA-8040 |
 | 📁 **Shares & NTFS** | Share and NTFS rights (broad write / read, anonymous, guest), writable service and PATH folders, Program Files and custom paths, unquoted service paths |
@@ -281,7 +281,8 @@ Two scores, never mixed:
 
 With `-Pseudonymize`, host, domain, user and group names (and names found in certificates,
 IIS bindings, docker-users and WSL owners) are replaced in the outputs. The re-identification
-table is written to `_mapping_KEEP_ON_SITE\`: **it stays with the audited organisation**.
+table is written to `_mapping_KEEP_ON_SITE\`, together with HardeningKitty's own report and log, which
+hold the real names: **this folder stays with the audited organisation**.
 
 ---
 
@@ -331,9 +332,10 @@ for this session only, or sign it with your code-signing certificate.
 .\tests\Invoke-HATests.ps1 -KeepOutput
 ```
 
-The suite dot-sources the script, replaces every Windows cmdlet with a mock and audits seven
-fictional hosts: weak workstation, hardened workstation, every collector failing, domain
-controller, non-administrator, pseudonymization and demo. It checks the severity of each
+The suite dot-sources the script, replaces every Windows cmdlet with a mock and audits fictional
+hosts: weak workstation, hardened workstation, every collector failing, domain controller,
+non-administrator, pseudonymization, workgroup, LAPS sources, a check that crashes, another
+regional calendar and demo. It checks the severity of each
 finding, that a failed collection gives "Info / not collected" and never a false "Passed",
 that secrets and names never reach the outputs, that hostile strings cannot break the HTML,
 the score formula and the output files. Exit code = number of failed assertions.
