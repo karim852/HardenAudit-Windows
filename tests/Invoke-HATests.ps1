@@ -14,6 +14,7 @@
       S4  domain controller       local accounts skipped, Kerberos key events evaluated
       S5  non-administrator       Security log / audit policy unreadable -> Info, no false pass
       S6  pseudonymization        names replaced in data, audit texts untouched
+      S8-S14                      HardeningKitty call, workgroup, LAPS sources, failing check, ADSI, region, launcher
     plus unit tests of the helpers, the forwarder parsers and the HTML/JSON output.
 
     No real system data is read and nothing is written outside a temporary folder.
@@ -752,6 +753,67 @@ $xxe = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/hostnam
 $leak = $false; try { $nx = ConvertFrom-HANmapXml -XmlText $xxe; If (@($nx.ports)[0].State) { $leak = $true } } catch { $leak = $false }
 Assert-True (-not $leak) 'nmap parser does not resolve external entities'
 
+# Regressions of 1.1.0: lifecycle tables, update kinds, dates, scoped block rules, origin of admins
+foreach ($c in @(
+        @(1, '26100', 'IoTEnterpriseS', '2034-10-10'), @(1, '26100', 'EnterpriseS', '2029-10-09'), @(1, '26200', 'Enterprise', '2028-10-10'), @(1, '26200', 'Professional', '2027-10-12'),
+        @(1, '26300', 'Professional', '2028-10-10'), @(1, '26300', 'Education', '2029-10-09'), @(1, '28000', 'Core', '2028-03-14'), @(1, '28000', 'Enterprise', '2029-03-13'),
+        @(3, '26100', 'ServerStandard', '2034-11-14'), @(3, '25398', 'ServerDatacenterACor', '2026-05-12'))) {
+    Assert-Equal $c[3] (LcEnd $c[0] $c[1] $c[2]) "lifecycle: build $($c[1]) $($c[2])"
+}
+foreach ($c in @(
+        @('PHP', '8.5.1', '2029-12-31'), @('Python', '3.14.2', '2030-10-31'), @('Node.js', '26.1.0', '2029-04-30'), @('Node.js', '25.2.0', '2026-06-01'), @('PostgreSQL', '18.1', '2030-11-14'),
+        @('MySQL', '9.6.0', '2026-04-21'), @('MySQL', '9.7.1', '2034-04-30'), @('MariaDB', '11.8.3', '2028-06-04'), @('MariaDB', '10.10.7', '2023-11-17'), @('Apache Tomcat', '9.0.100', '2027-03-31'),
+        @('SQL Server', '17.0.1000', '2036-01-06'), @('.NET', '11.0.0', '2028-11-14'))) {
+    Assert-Equal $c[2] (New-HAEolRow -Component $c[0] -Version $c[1] -Source 't').EndOfLife "end of life: $($c[0]) $($c[1])"
+}
+foreach ($d in $Script:EolDates.Values) { If ($d -notmatch '^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$') { Assert-True $false "end of life table: bad date $d" } }
+foreach ($c in @(
+        @('9WZDNCRFJ3TJ-4DF9E0F8.Netflix', 'Store app'), @('9NBLGGH4NNS1-Microsoft.DesktopAppInstaller', 'Store app'),
+        @('Realtek Semiconductor Corp. driver update for Realtek(R) High Definition Audio', 'Driver'), @('Intel Corporation Driver Update (30.0.101.1191)', 'Driver'), @('Intel - net - 12.19.1.37', 'Driver'),
+        @('Realtek - MEDIA - 6.0.9 High Definition Audio', 'Driver'),
+        @("Mise à jour de définitions pour Windows Defender - KB915597", 'Defender definitions / platform'),
+        @("Mise à jour de la veille de sécurité pour Microsoft Defender Antivirus - KB2267602 (Version 1.403.1.0) - Canal actuel (étendu)", 'Defender definitions / platform'),
+        @('Update for Windows Security platform - KB5007651 (Version 10.0.27703.1006)', 'Defender definitions / platform'),
+        @('2026-11 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5068861) (26100.7171)', 'Cumulative update'),
+        @('2026-11 Cumulative Update for Microsoft server operating system version 21H2 for x64-based Systems (KB5068787)', 'Cumulative update'),
+        @("2026-11 Mise à jour cumulative pour Windows 10 Version 22H2 pour les systèmes x64 (KB5068781)", 'Cumulative update'),
+        @('2026-10 Preview Update (KB5067036) (26200.7019)', 'Cumulative update'), @('2026-11 Security Update (KB5068861) (26200.7171)', 'Security update'),
+        @('2026-11 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11 (KB5066131)', '.NET'), @('2026-11 .NET 8.0.22 Security Update for x64 Client (KB5068860)', '.NET'),
+        @('Security Update for Microsoft Office 2016 (KB5002700) 64-Bit Edition', 'Application'), @('Security Update for SQL Server 2019 RTM GDR (KB5063757)', 'Application'),
+        @('Feature update to Windows 11, version 25H2', 'Feature update'), @('Servicing Stack Update for Windows Server 2016 (KB5066000)', 'Servicing stack'))) {
+    Assert-Equal $c[1] (Get-HAUpdateKind $c[0]) "update kind: $($c[0])"
+}
+$cul = [System.Threading.Thread]::CurrentThread.CurrentCulture
+try {
+    foreach ($n in 'ar-SA', 'fa-IR', 'th-TH', 'da-DK', 'fi-FI', 'fr-FR') {
+        [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo($n)
+        $t = Format-HADate ([datetime]::new(2026, 12, 23, 14, 30, 0))
+        Assert-Equal '2026-12-23 14:30' $t "dates do not depend on the region ($n)"
+        Assert-True ((ConvertFrom-HADate $t) -eq [datetime]::new(2026, 12, 23, 14, 30, 0)) "dates are read back ($n)"
+        Assert-Equal '20261223-143000' (Get-HAStamp 'yyyyMMdd-HHmmss' ([datetime]::new(2026, 12, 23, 14, 30, 0))) "file name stamp ($n)"
+    }
+} finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $cul }
+$fwr = { Param ($n, $act, $rem) [pscustomobject]@{ Name = $n; Action = $act; Profile = 'Any'; Protocol = 'TCP'; LocalPort = '3389'; Program = 'Any'; Service = 'Any'; RemoteAddress = $rem } }
+Function FwVerdict([object[]] $Rules) {
+    $p = [pscustomobject]@{ Protocol = 'TCP'; LocalAddress = '0.0.0.0'; LocalPort = 3389; Exposure = 'All interfaces'; PID = 900; ProcessPath = 'C:\x\a.exe'; Services = '' }
+    $null = Add-HAPortExposure -Ports @($p) -Fw ([pscustomobject]@{ collected = $true; activeProfiles = @('Domain'); profiles = @([pscustomobject]@{ Name = 'Domain'; Enabled = 'True'; DefaultInboundAction = 'Block' }); rules = $Rules })
+    return $p
+}
+$v = FwVerdict @((& $fwr 'Allow RDP' 'Allow' 'Any'), (& $fwr 'Block bad host' 'Block' '203.0.113.5'))
+Assert-True ($v.Reachable -and $v.Firewall -like 'Reachable*Allow RDP*except*203.0.113.5*') 'firewall: a block rule for one address does not close the port'
+$v = FwVerdict @((& $fwr 'Allow RDP' 'Allow' 'Any'), (& $fwr 'Block all' 'Block' 'Any'), (& $fwr 'Block bad host' 'Block' '203.0.113.5'))
+Assert-True (-not $v.Reachable -and $v.Firewall -eq 'Blocked by rule: Block all') 'firewall: a block rule for any address wins'
+$v = FwVerdict @(, (& $fwr 'Block bad host' 'Block' '203.0.113.5'))
+Assert-True (-not $v.Reachable -and $v.Firewall -like 'Not reachable*') 'firewall: scoped block rule alone, default block applies'
+$ms = 'S-1-5-21-1-2-3'
+Assert-Equal 'Local' (Get-HAPrincipalSource "$ms-1001" $ms 'PC\a') 'origin: local account'
+Assert-Equal 'ActiveDirectory' (Get-HAPrincipalSource 'S-1-5-21-1-2-33-512' $ms 'CORP\Domain Admins') 'origin: domain account (close machine SID)'
+Assert-Equal 'AzureAD' (Get-HAPrincipalSource 'S-1-12-1-1-2-3-4' $ms 'S-1-12-1-1-2-3-4') 'origin: Entra ID'
+Assert-Equal 'Unknown' (Get-HAPrincipalSource 'S-1-5-21-9-9-9-1107' $ms 'S-1-5-21-9-9-9-1107') 'origin: orphaned SID'
+Assert-Equal 'Unknown' (Get-HAPrincipalSource 'S-1-5-21-9-9-9-512' '' 'CORP\x') 'origin: machine SID not known'
+$zip = @($Script:SoftwareRules | Where-Object { $_.ID -eq 'HA-3109' })[0]
+Assert-Equal '25.00' $zip.FixedVersion '7-Zip minimum version'
+
 # CIS helpers
 Assert-Equal (ConvertTo-HARegKey 'HKLM:\SOFTWARE\Policies\Microsoft\X' 'V') (ConvertTo-HARegKey 'MACHINE\Software\Policies\Microsoft\X' 'v') 'registry key normalization (HKLM:\ vs MACHINE\, case)'
 Assert-Equal (ConvertTo-HARegKey 'HKCU:\Software\Policies\A' 'B') (ConvertTo-HARegKey 'HKU\S-1-5-21-1-2-3-1001\Software\Policies\A' 'B') 'registry key normalization (HKCU vs HKU\SID)'
@@ -793,7 +855,7 @@ $d1 = Test-Outputs $r1
 foreach ($e in @(
     @('HA-1001', 'Medium'), @('HA-1002', 'Medium'), @('HA-1003', 'High'), @('HA-1004', 'High'), @('HA-1005', 'High'), @('HA-1006', 'Low'), @('HA-1007', 'Low'), @('HA-1008', 'Info'),
     @('HA-2101', 'High'), @('HA-2102', 'Passed'), @('HA-2104', 'Passed'), @('HA-2105', 'Medium'), @('HA-2106', 'Medium'), @('HA-2108', 'Medium'), @('HA-2109', 'Medium'), @('HA-2001', 'High'),
-    @('HA-3103', 'High'), @('HA-3108', 'High'), @('HA-3109', 'Passed'), @('HA-3110', 'Passed'), @('HA-3111', 'Medium'),
+    @('HA-3103', 'High'), @('HA-3108', 'High'), @('HA-3109', 'Medium'), @('HA-3110', 'Passed'), @('HA-3111', 'Medium'),
     @('HA-4001', 'High'), @('HA-4002', 'Low'), @('HA-4003', 'Medium'), @('HA-4004', 'High'), @('HA-4101', 'High'), @('HA-4102', 'High'), @('HA-4103', 'Medium'), @('HA-4104', 'Medium'),
     @('HA-5001', 'Medium'), @('HA-5003', 'Medium'), @('HA-5004', 'Low'), @('HA-5005', 'Passed'), @('HA-5006', 'Low'), @('HA-5007', 'Medium'), @('HA-5008', 'High'), @('HA-5010', 'Passed'),
     @('HA-5011', 'High'), @('HA-5012', 'Medium'), @('HA-5013', 'High'), @('HA-5106', 'Passed'), @('HA-5134', 'Medium'), @('HA-5146', 'Medium'), @('HA-5180', 'Passed'), @('HA-5181', 'Medium'), @('HA-5182', 'Medium'), @('HA-5183', 'Info'))) { Assert-Sev $e[0] $e[1] }
@@ -1040,6 +1102,15 @@ If ($d8) {
     Assert-Equal 2 @($d8.hk.rows).Count 'HardeningKitty rows imported unchanged'
     Assert-Equal 'Account lockout threshold' @($d8.hk.rows)[0].Name 'HardeningKitty row content unchanged'
 }
+# With -Pseudonymize the raw HardeningKitty files (real names) must not stay next to the report.
+$Script:OutputPath = Join-Path -Path $OutRoot -ChildPath 's8p'
+$Script:Pseudonymize = [switch]$true
+$r8p = $null
+try { $r8p = Invoke-HAMain 6>$null 3>$null } catch { Assert-True $false "HK pseudonymized run: $($_.Exception.Message)" }
+$out8 = Split-Path -Path $r8p.Html -Parent
+Assert-Equal 0 @([System.IO.Directory]::GetFiles($out8, 'hardeningkitty_*')).Count 'pseudonymized: no raw HardeningKitty file next to the report'
+Assert-Equal 2 @([System.IO.Directory]::GetFiles((Join-Path -Path $out8 -ChildPath '_mapping_KEEP_ON_SITE'), 'hardeningkitty_*')).Count 'pseudonymized: raw HardeningKitty files kept with the mapping'
+$Script:Pseudonymize = [switch]$false
 $Script:RunHardeningKitty = [switch]$false; $Script:UseCisList = [switch]$false; $Script:FileFindingList = ''
 Remove-Item -Path Function:\Invoke-HardeningKitty
 
@@ -1051,6 +1122,100 @@ $r9 = Invoke-Scenario -State $s9 -Name 's9'
 $d9 = Test-Outputs $r9
 Assert-Equal 0 @($Script:Findings | Where-Object { $_.ID -in @('HA-1009', 'HA-1010', 'HA-1011', 'HA-1012', 'HA-1013', 'HA-1014', 'HA-1015') }).Count 'no domain-host findings on a workgroup machine'
 If ($d9) { Assert-True ($null -eq $d9.inventory.domainHost) 'no domain-host data on a workgroup machine' }
+
+# ---- S10 LAPS policy keys: first key with a setting wins, never merged ----
+Start-Scenario 'S10 LAPS policy sources'
+$csp = 'HKLM:\SOFTWARE\Microsoft\Policies\LAPS'; $gpo = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'; $lcl = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'
+$lapsCases = @(
+    @{ N = 'Intune only'; Keys = @{ $csp = @{ BackupDirectory = 1 } }; Match = '^Windows LAPS - backup to Microsoft Entra ID$' }
+    @{ N = 'Intune before Group Policy'; Keys = @{ $csp = @{ BackupDirectory = 1 }; $gpo = @{ BackupDirectory = 2 } }; Match = 'Entra ID' }
+    @{ N = 'Intune without backup hides Group Policy'; Keys = @{ $csp = @{ PasswordLength = 20 }; $gpo = @{ BackupDirectory = 2 } }; Match = 'disabled' }
+    @{ N = 'Group Policy'; Keys = @{ $gpo = @{ BackupDirectory = 2 } }; Match = 'Active Directory' }
+    @{ N = 'local configuration'; Keys = @{ $lcl = @{ BackupDirectory = 2 } }; Match = 'Active Directory' }
+    @{ N = 'key without policy'; Keys = @{ $csp = @{ PSPath = 'x' } }; Match = 'None detected' }
+)
+$li = 0
+foreach ($c in $lapsCases) {
+    $li++
+    $s10 = New-HardenedState
+    foreach ($k in $csp, $gpo, $lcl) { $s10.RegKeys.Remove($k) }
+    foreach ($k in $c.Keys.Keys) { $s10.RegKeys[$k] = [pscustomobject]$c.Keys[$k] }
+    $null = Invoke-Scenario -State $s10 -Name "s10_$li"
+    $f = Get-TF 'HA-1105'
+    Assert-True ($null -ne $f -and $f.Result -match $c.Match) "LAPS, $($c.N): $($f.Result)"
+}
+
+# ---- S11 a check that fails must not lose the report ----
+Start-Scenario 'S11 failing check'
+$keepFn = ${function:Test-HATimeSync}
+${function:Test-HATimeSync} = { throw 'unexpected value' }
+$r11 = Invoke-Scenario -State (New-HardenedState) -Name 's11'
+${function:Test-HATimeSync} = $keepFn
+$d11 = Test-Outputs $r11
+If ($d11) {
+    Assert-Equal 1 @($d11.errors | Where-Object { $_.Message -match 'incomplete: unexpected value' }).Count 'failing check reported as a collection error'
+    Assert-True (@($d11.findings | Where-Object { $_.ID -like 'HA-6*' }).Count -gt 0 -and @($d11.findings | Where-Object { $_.ID -like 'HA-5*' }).Count -gt 0) 'the other categories are still assessed'
+}
+
+# ---- S12 administrators read through ADSI (Get-LocalGroupMember fails on an orphaned SID) ----
+Start-Scenario 'S12 ADSI fallback'
+$s12 = New-HardenedState
+$s12.Fail = @('LocalGroupMember')
+$msid = ([string]@($s12.Users)[0].SID.Value) -replace '-\d+$', ''
+Function Get-HAAdsiAdministrators { return @(
+    [pscustomobject]@{ Path = 'WinNT://CORPTEST/WKS-TEST-01/Administrator'; Class = 'User'; Sid = "$msid-500" }
+    [pscustomobject]@{ Path = 'WinNT://CORPTEST/Domain Admins'; Class = 'Group'; Sid = 'S-1-5-21-77-88-99-512' }
+    [pscustomobject]@{ Path = 'WinNT://S-1-5-21-77-88-99-1107'; Class = 'User'; Sid = 'S-1-5-21-77-88-99-1107' }) }
+$r12 = Invoke-Scenario -State $s12 -Name 's12'
+$d12 = Test-Outputs $r12
+If ($d12) {
+    $adm = @($d12.inventory.admins)
+    Assert-Equal 'WKS-TEST-01\Administrator|CORPTEST\Domain Admins|S-1-5-21-77-88-99-1107' (($adm | ForEach-Object { $_.Name }) -join '|') 'ADSI: names'
+    Assert-Equal 'Local|ActiveDirectory|Unknown' (($adm | ForEach-Object { $_.PrincipalSource }) -join '|') 'ADSI: origins'
+}
+$f = Get-TF 'HA-1008'
+Assert-True ($null -ne $f -and $f.Result -match 'Domain Admins') "ADSI: domain administrators listed ($($f.Result))"
+
+# ---- S13 region with another calendar and Store apps in the update history ----
+Start-Scenario 'S13 Thai region, recent Store apps, old OS update'
+$s13 = New-HardenedState
+$s13.Cim['Win32_QuickFixEngineering'] = @()
+$s13.History = @(
+    @{ Ago = 1; Title = '9WZDNCRFJ3TJ-4DF9E0F8.Netflix'; Result = 'Succeeded' }
+    @{ Ago = 2; Title = 'Intel Corporation Driver Update (30.0.101.1191)'; Result = 'Succeeded' }
+    @{ Ago = 120; Title = '2026-08 Cumulative Update for Windows (KB5060000)'; Result = 'Succeeded' })
+try {
+    [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('th-TH')
+    $r13 = Invoke-Scenario -State $s13 -Name 's13'
+} finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $cul }
+$year = (Get-Date).ToString('yyyy', [System.Globalization.CultureInfo]::InvariantCulture)
+Assert-True ((Split-Path -Path $r13.Html -Leaf) -match "_$year\d{4}-\d{6}\.html$") 'Thai region: file name in the Gregorian calendar'
+$d13 = Test-Outputs $r13
+If ($d13) { Assert-True ([string]$d13.meta.generated -like "$year-*") "Thai region: report date ($($d13.meta.generated))" }
+$f = Get-TF 'HA-6001'
+Assert-Equal 'High' $f.Severity 'recent Store apps and drivers do not hide a 120 days old OS update'
+Assert-True ($f.Result -match 'KB5060000') "last OS update found ($($f.Result))"
+
+# ---- S14 launcher: options with spaces survive the elevation (real Windows only) ----
+If ($env:OS -eq 'Windows_NT') {
+    Start-Scenario 'S14 launcher'
+    # Same launcher in a folder with spaces and '&'; only the UAC prompt, the admin test and the pause are removed.
+    $ld = Join-Path -Path $OutRoot -ChildPath 'My audit & co'
+    New-Item -Path $ld -ItemType Directory -Force | Out-Null
+    $cmdText = [System.IO.File]::ReadAllText((Join-Path -Path $PackageDir -ChildPath 'Run-HardenAudit.cmd'))
+    Assert-True ($cmdText.Contains(' -Verb RunAs') -and $cmdText.Contains('net session >nul 2>&1')) 'launcher: asks for elevation'
+    $cmdText = $cmdText.Replace(' -Verb RunAs', ' -Wait -WindowStyle Hidden').Replace('net session >nul 2>&1', 'if defined HA_SELF (cmd /c exit 0) else (cmd /c exit 1)').Replace('pause', 'rem')
+    [System.IO.File]::WriteAllText((Join-Path -Path $ld -ChildPath 'Run-HardenAudit.cmd'), $cmdText)
+    [System.IO.File]::WriteAllText((Join-Path -Path $ld -ChildPath 'Start-HardenAudit.ps1'), 'param([switch]$Pseudonymize,[string]$OutputPath,[string]$NmapXml) [IO.File]::WriteAllText("$PSScriptRoot\out.txt", "$Pseudonymize|$OutputPath|$NmapXml")')
+    $res = Join-Path -Path $ld -ChildPath 'out.txt'
+    foreach ($c in @(@('', 'False||'), @('-Pseudonymize', 'True||'), @('-Pseudonymize -OutputPath "D:\My audits\HOST 1" -NmapXml "C:\a & b\scan.xml"', 'True|D:\My audits\HOST 1|C:\a & b\scan.xml'))) {
+        [System.IO.File]::Delete($res)
+        [System.IO.File]::WriteAllText((Join-Path -Path $ld -ChildPath 'call.cmd'), "@echo off`r`ncall `"%~dp0Run-HardenAudit.cmd`" $($c[0])`r`n")
+        & (Join-Path -Path $ld -ChildPath 'call.cmd') | Out-Null
+        $got = 'not started'; If ([System.IO.File]::Exists($res)) { $got = [System.IO.File]::ReadAllText($res) }
+        Assert-Equal $c[1] $got "launcher: options [$($c[0])]"
+    }
+}
 
 # ---- S7 demo mode ------------------------------------------------------------
 Start-Scenario 'S7 demo'

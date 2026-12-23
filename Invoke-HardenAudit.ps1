@@ -140,9 +140,10 @@ Param (
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Continue'
 
-$Script:ToolVersion = '1.1.0'
+$Script:ToolVersion = '1.1.1'
 $Script:Findings    = New-Object System.Collections.Generic.List[object]
 $Script:Errors      = New-Object System.Collections.Generic.List[object]
+$Script:HkRawFiles  = @()      # report and log written by HardeningKitty in this run
 $Script:SidCache    = @{}
 $Script:CollectorFailed = @{}
 
@@ -427,7 +428,7 @@ $Script:SoftwareRules = @(
     @{ ID = 'HA-3106'; Name = 'Microsoft SQL Server 2014 or older (end of support)'; Pattern = '^Microsoft SQL Server (2005|2008|2012|2014)\b(?!.*(Native Client|Management Objects|Compact|LocalDB|ODBC|T-SQL|Transact))'; Severity = 'High'; Reason = 'SQL Server 2014 extended support ended in July 2024; older versions earlier.' }
     @{ ID = 'HA-3107'; Name = 'Microsoft Exchange Server 2019 or older (end of support)'; Pattern = '^Microsoft Exchange Server (2010|2013|2016|2019)'; Severity = 'High'; Reason = 'Exchange 2016/2019 reached end of support on 14 October 2025.' }
     @{ ID = 'HA-3108'; Name = 'WinRAR older than 7.13';                         Pattern = '^WinRAR';                FixedVersion = '7.13';    Severity = 'High';   Reason = 'CVE-2025-8088 (path traversal exploited in the wild) fixed in 7.13.' }
-    @{ ID = 'HA-3109'; Name = '7-Zip older than 24.09';                         Pattern = '^7-Zip';                 FixedVersion = '24.09';   Severity = 'Medium'; Reason = 'CVE-2025-0411 (Mark-of-the-Web bypass) fixed in 24.09.' }
+    @{ ID = 'HA-3109'; Name = '7-Zip older than 25.00';                         Pattern = '^7-Zip';                 FixedVersion = '25.00';   Severity = 'Medium'; Reason = 'CVE-2025-11001 and CVE-2025-11002 (code execution through a crafted archive) fixed in 25.00; CVE-2025-0411 (Mark-of-the-Web bypass) fixed in 24.09.' }
     @{ ID = 'HA-3110'; Name = 'PuTTY older than 0.81';                          Pattern = '^PuTTY';                 FixedVersion = '0.81';    Severity = 'Medium'; Reason = 'CVE-2024-31497 (NIST P-521 private key recovery) fixed in 0.81.' }
     @{ ID = 'HA-3111'; Name = 'Remote control / RMM tool installed';            Pattern = 'TeamViewer|AnyDesk|RustDesk|ScreenConnect|ConnectWise Control|Splashtop|LogMeIn|RealVNC|TightVNC|UltraVNC|Ammyy|Supremo|Atera'; Severity = 'Medium'; Reason = 'Remote control tools are frequently abused for initial access and persistence; they must be approved and centrally managed.' }
     @{ ID = 'HA-3112'; Name = 'Network / offensive security tools installed';   Pattern = '^(Nmap|Wireshark|Npcap|Cain|Metasploit|Burp Suite|Hashcat|John the Ripper)'; Severity = 'Low'; Reason = 'Such tools must be limited to authorized IT/security staff assets.' }
@@ -870,10 +871,18 @@ Function Join-HAList {
     return (($arr | Select-Object -First $Max) -join '; ') + " (+$($arr.Count - $Max) more)"
 }
 
+Function Get-HAStamp {
+    # Date as text, always in the Gregorian calendar with ':' separators. Without the invariant
+    # culture the regional settings change the result: other calendars (ar-SA, fa-IR, th-TH) give
+    # another year, and da-DK or fi-FI write 14.30 instead of 14:30.
+    Param ([string] $Format = 'yyyy-MM-dd HH:mm', [datetime] $Date = (Get-Date))
+    return $Date.ToString($Format, [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
 Function Format-HADate {
     Param ($Date)
     If ($null -eq $Date -or "$Date" -eq '') { return $null }
-    try { return ([datetime]$Date).ToString('yyyy-MM-dd HH:mm') } catch { return [string]$Date }
+    try { return (Get-HAStamp -Date ([datetime]$Date)) } catch { return [string]$Date }
 }
 
 Function ConvertTo-HAUInt32 {
@@ -964,11 +973,18 @@ Function Invoke-HACollector {
 Function Invoke-HACategory {
     # Runs the checks of one category: a plain "Starting Category" line, or an animated step whose
     # line ends with the severity counts of the findings it added (High / Critical listed below).
+    # A check that fails is reported as a collection error: the other categories still run and the
+    # report is always written.
     Param ([string] $Label, [scriptblock] $Checks)
-    If (-not $Script:Ui) { Write-HAMessage -Text "Starting Category $Label"; & $Checks; return }
     $from = $Script:Findings.Count
-    Start-HAStep -Label $Label
-    & $Checks
+    If (-not $Script:Ui) { Write-HAMessage -Text "Starting Category $Label" } Else { Start-HAStep -Label $Label }
+    try { & $Checks } catch {
+        $msg = "Checks stopped before the end, this category is incomplete: $($_.Exception.Message)"
+        If ($Script:Ui) { Stop-HAStep -Status fail -Note $msg }
+        Add-HAError -Collector $Label -Message $msg -Quiet:([bool]$Script:Ui)
+        return
+    }
+    If (-not $Script:Ui) { return }
     Stop-HAStep -NoteSegs (Get-HAUiCountSegs (Get-HAUiCounts -From $from))
 }
 
@@ -1298,12 +1314,41 @@ Function Get-HAContext {
         productType   = [int]$os.ProductType
         buildNumber   = [string]$os.BuildNumber
         isAdmin       = (Test-HAIsAdmin)
-        generated     = (Get-Date -Format 'yyyy-MM-dd HH:mm')
+        generated     = (Get-HAStamp 'yyyy-MM-dd HH:mm')
         toolVersion   = $Script:ToolVersion
         staleDays     = $StaleDays
         pseudonymized = [bool]$Pseudonymize
         demo          = $false
     }
+}
+
+Function Get-HAAdsiAdministrators {
+    # Raw members of BUILTIN\Administrators through ADSI: path, class and SID.
+    $groupName = (Get-LocalGroup -SID 'S-1-5-32-544').Name
+    $group = [ADSI]"WinNT://$env:COMPUTERNAME/$groupName,group"
+    return @($group.psbase.Invoke('Members') | ForEach-Object {
+        $m = $_
+        $path  = [string]$m.GetType().InvokeMember('ADsPath', 'GetProperty', $null, $m, $null)
+        $class = [string]$m.GetType().InvokeMember('Class', 'GetProperty', $null, $m, $null)
+        $sid = ''
+        try { $sid = (New-Object System.Security.Principal.SecurityIdentifier([byte[]]$m.GetType().InvokeMember('objectSid', 'GetProperty', $null, $m, $null), 0)).Value } catch { <# ignored: SID not readable: left empty #> }
+        [pscustomobject]@{ Path = $path; Class = $class; Sid = $sid }
+    })
+}
+
+Function Get-HAPrincipalSource {
+    # Same values as the PrincipalSource of Get-LocalGroupMember, from the SID.
+    Param ([string] $Sid, [string] $MachineSid, [string] $Name)
+    If ($Sid -like 'S-1-12-1-*') { return 'AzureAD' }
+    If ($Sid -like 'S-1-11-96-*') { return 'MicrosoftAccount' }
+    If ($Sid -like 'S-1-5-21-*') {
+        If (-not $MachineSid) { return 'Unknown' }
+        If ($Sid -like "$MachineSid-*") { return 'Local' }
+        If ($Name -like 'S-1-*') { return 'Unknown' }      # orphaned: the account no longer resolves
+        return 'ActiveDirectory'
+    }
+    If ($Sid -like 'S-1-5-*') { return 'Local' }           # built-in identities
+    return 'Unknown'
 }
 
 Function Get-HAAccountInventory {
@@ -1323,16 +1368,12 @@ Function Get-HAAccountInventory {
         # Known issue: Get-LocalGroupMember fails when the group contains an orphaned SID.
         Add-HAError -Collector 'Accounts' -Message "Get-LocalGroupMember failed ($($_.Exception.Message)); using ADSI fallback."
         try {
-            $groupName = (Get-LocalGroup -SID 'S-1-5-32-544').Name
-            $group = [ADSI]"WinNT://$env:COMPUTERNAME/$groupName,group"
-            $admins = @($group.psbase.Invoke('Members') | ForEach-Object {
-                $m = $_
-                $path  = [string]$m.GetType().InvokeMember('ADsPath', 'GetProperty', $null, $m, $null)
-                $class = [string]$m.GetType().InvokeMember('Class', 'GetProperty', $null, $m, $null)
-                $sid = ''
-                try { $sid = (New-Object System.Security.Principal.SecurityIdentifier([byte[]]$m.GetType().InvokeMember('objectSid', 'GetProperty', $null, $m, $null), 0)).Value } catch { <# ignored: SID not readable: left empty #> }
-                $name = ($path -replace '^WinNT://', '') -replace '/', '\'
-                [pscustomobject][ordered]@{ Name = $name; ObjectClass = $class; PrincipalSource = 'ADSI'; SID = $sid }
+            $machineSid = ''
+            try { $machineSid = [string](@(Get-LocalUser -ErrorAction Stop | ForEach-Object { $_.SID.Value } | Where-Object { $_ -like 'S-1-5-21-*' }) | Select-Object -First 1) -replace '-\d+$', '' } catch { <# ignored: the origin of the members stays Unknown #> }
+            $admins = @(Get-HAAdsiAdministrators | ForEach-Object {
+                # WinNT://DOMAIN/COMPUTER/user for a local account, WinNT://DOMAIN/user for a domain one
+                $name = (@(($_.Path -replace '^WinNT://', '').Split('/')) | Select-Object -Last 2) -join '\'
+                [pscustomobject][ordered]@{ Name = $name; ObjectClass = $_.Class; PrincipalSource = (Get-HAPrincipalSource -Sid $_.Sid -MachineSid $machineSid -Name $name); SID = $_.Sid }
             })
         } catch { Add-HAError -Collector 'Accounts' -Message "ADSI fallback failed: $($_.Exception.Message)" }
     }
@@ -1824,7 +1865,7 @@ Function Get-HASystemInventory {
         (Item 'Logged-on user (console)' (Get-HAProp $cs 'UserName'))
         (Item 'Last boot' (Format-HADate $lastBoot))
         (Item 'System Uptime' $uptime)
-        (Item 'Local Time' ("{0} ({1})" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), [System.TimeZoneInfo]::Local.DisplayName))
+        (Item 'Local Time' ("{0} ({1})" -f (Get-HAStamp 'yyyy-MM-dd HH:mm:ss'), [System.TimeZoneInfo]::Local.DisplayName))
     )
     $osItems = @(
         (Item 'Edition' $(If ($cv) { Get-HAProp $cv 'EditionID' } Else { Get-HAProp $os 'Caption' }))
@@ -1874,15 +1915,19 @@ Function Get-HATimeInventory {
 }
 
 Function Get-HAUpdateKind {
+    # Kind of an entry of the Windows Update history, from its title (English and French).
+    # The order matters: Store apps, drivers and applications reuse words of the OS updates.
     Param ([string] $Title)
-    If ($Title -match 'Security Intelligence|Definition Update|veille de s.curit.|d.finition|KB2267602|KB2461484|Antimalware|anti-programme') { return 'Defender definitions / platform' }
+    If ($Title -match '^9[A-Z0-9]{11}-') { return 'Store app' }                # 9WZDNCRFJ3TJ-4DF9E0F8.Netflix
+    If ($Title -match '\bdriver update\b|Mise . jour d[ue]s? pilotes?\b') { return 'Driver' }
+    If ($Title -match 'Security Intelligence|Definition Update|veille de s.curit.|\bd[^e\s]finitions?\b|KB2267602|KB2461484|Antimalware|anti-programme|Windows Security platform|KB5007651') { return 'Defender definitions / platform' }
     If ($Title -match 'Malicious Software Removal|suppression de logiciels malveillants|KB890830') { return 'MSRT' }
+    If ($Title -match '^[^-]+ - [^-]+ - ') { return 'Driver' }                 # Intel - net - 12.19.1.37
     If ($Title -match 'Servicing Stack|pile de maintenance') { return 'Servicing stack' }
-    If ($Title -match 'Cumulative Update|Mise . jour cumulative') { return 'Cumulative update' }
-    If ($Title -match 'Security Update|Mise . jour de s.curit.|Security Monthly Quality Rollup|Security Only') { return 'Security update' }
-    If ($Title -match '\.NET') { return '.NET' }
-    If ($Title -match 'Microsoft Edge|Office|Microsoft 365|Visual Studio|SQL Server') { return 'Application' }
-    If ($Title -match '^[^-]+ - [^-]+ - ') { return 'Driver' }
+    If ($Title -match 'Microsoft Edge|\bOffice\b|Microsoft 365|Visual Studio|Visual C\+\+|SQL Server|Exchange Server|SharePoint') { return 'Application' }
+    If ($Title -match '\.NET\b') { return '.NET' }
+    If ($Title -match 'Cumulative Update|Mise . jour cumulative|Preview Update|Mise . jour de pr.version') { return 'Cumulative update' }
+    If ($Title -match 'Security Update|Mise . jour de s.curit.|Monthly Quality Rollup|Security Only|Correctif cumulatif') { return 'Security update' }
     If ($Title -match 'Feature update|Mise . jour de fonctionnalit') { return 'Feature update' }
     return 'Other'
 }
@@ -2578,7 +2623,7 @@ Function Test-HAAccounts {
 }
 
 # Windows lifecycle (end of security updates). Sources: Microsoft Lifecycle pages / message center.
-# Checked November 2026. Edition-dependent for Windows 10/11 (Enterprise/Education vs Home/Pro, LTSC).
+# Checked December 2026. Edition-dependent for Windows 10/11 (Enterprise/Education vs Home/Pro, LTSC).
 Function Get-HALifecycle {
     Param ([int] $ProductType, [string] $Build, [string] $EditionId)
     $b = 0; [void][int]::TryParse($Build, [ref]$b)
@@ -2594,7 +2639,8 @@ Function Get-HALifecycle {
             14393 { return (L 'Windows Server 2016' '2027-01-12') }
             17763 { return (L 'Windows Server 2019' '2029-01-09') }
             20348 { return (L 'Windows Server 2022' '2031-10-14') }
-            26100 { return (L 'Windows Server 2025' '2034-10-10') }
+            25398 { return (L 'Windows Server, version 23H2 (Annual Channel)' '2026-05-12') }
+            26100 { return (L 'Windows Server 2025' '2034-11-14') }
         }
         return (L "Windows Server (build $Build)" $null)
     }
@@ -2618,10 +2664,13 @@ Function Get-HALifecycle {
         22621 { If ($ent) { return (L 'Windows 11 22H2 Enterprise/Education' '2025-10-14') } Else { return (L 'Windows 11 22H2 Home/Pro' '2024-10-08') } }
         22631 { If ($ent) { return (L 'Windows 11 23H2 Enterprise/Education' '2026-11-10') } Else { return (L 'Windows 11 23H2 Home/Pro' '2025-11-11') } }
         26100 {
+            If ($ltsc -and $EditionId -match 'IoT') { return (L 'Windows 11 IoT Enterprise LTSC 2024' '2034-10-10') }
             If ($ltsc) { return (L 'Windows 11 Enterprise LTSC 2024' '2029-10-09') }
             If ($ent) { return (L 'Windows 11 24H2 Enterprise/Education' '2027-10-12') } Else { return (L 'Windows 11 24H2 Home/Pro' '2026-10-13') }
         }
-        26200 { If ($ent) { return (L 'Windows 11 25H2 Enterprise/Education (36 months from Sept. 2025)' $null) } Else { return (L 'Windows 11 25H2 Home/Pro' '2027-10-12') } }
+        26200 { If ($ent) { return (L 'Windows 11 25H2 Enterprise/Education' '2028-10-10') } Else { return (L 'Windows 11 25H2 Home/Pro' '2027-10-12') } }
+        26300 { If ($ent) { return (L 'Windows 11 26H2 Enterprise/Education' '2029-10-09') } Else { return (L 'Windows 11 26H2 Home/Pro' '2028-10-10') } }
+        28000 { If ($ent) { return (L 'Windows 11 26H1 Enterprise/Education' '2029-03-13') } Else { return (L 'Windows 11 26H1 Home/Pro' '2028-03-14') } }
     }
     return (L "Windows (build $Build)" $null)
 }
@@ -2680,7 +2729,8 @@ Function Test-HAUpdates {
         Add-HAFinding -ID 'HA-6000' -Category $cat -Name 'Updates not collected' -Severity Info -Result 'Collection failed (see collection errors)' -Reference $ref
     } Else {
         $now = Get-Date
-        $osKinds = @('Cumulative update', 'Security update', 'Servicing stack', 'Other', 'Feature update', '.NET')
+        # Only Windows itself: a Store app, a driver or an application updated yesterday says nothing about the OS.
+        $osKinds = @('Cumulative update', 'Security update', 'Servicing stack', 'Feature update')
         $dates = @()
         foreach ($h in @($Inv.history)) {
             If ($h.Operation -eq 'Installation' -and $h.Result -like 'Succeeded*' -and $h.Kind -in $osKinds) { $d = ConvertFrom-HADate $h.Date; If ($d) { $dates += [pscustomobject]@{ D = $d; T = "$($h.Title)" } } }
@@ -2742,16 +2792,16 @@ Function Test-HAUpdates {
         If ($null -eq $lc.End) { $sev = 'Info'; $res = "$($lc.Product): end date not in the tool catalogue - check Microsoft Lifecycle" }
         Else {
             $days = [int]($lc.End - (Get-Date)).TotalDays
-            $Script:OsEol.date = $lc.End.ToString('yyyy-MM-dd'); $Script:OsEol.daysLeft = $days
+            $Script:OsEol.date = Get-HAStamp 'yyyy-MM-dd' $lc.End; $Script:OsEol.daysLeft = $days
             If ($days -lt 0) {
                 $Script:OsEol.status = 'eol'
-                If ($esuTxt) { $sev = 'Medium'; $res = "$($lc.Product): end of standard security updates on $($lc.End.ToString('yyyy-MM-dd')) (passed $(-$days) days ago); Extended Security Updates licence active: $esuTxt" }
-                Else { $sev = 'High'; $res = "$($lc.Product): end of security updates on $($lc.End.ToString('yyyy-MM-dd')) (passed $(-$days) days ago), no ESU licence found" }
+                If ($esuTxt) { $sev = 'Medium'; $res = "$($lc.Product): end of standard security updates on $(Get-HAStamp 'yyyy-MM-dd' $lc.End) (passed $(-$days) days ago); Extended Security Updates licence active: $esuTxt" }
+                Else { $sev = 'High'; $res = "$($lc.Product): end of security updates on $(Get-HAStamp 'yyyy-MM-dd' $lc.End) (passed $(-$days) days ago), no ESU licence found" }
             }
             Else {
                 $Script:OsEol.status = $(If ($days -le 180) { 'soon' } Else { 'supported' })
                 $sev = 'Passed'; If ($days -le 180) { $sev = 'Medium' } ElseIf ($days -le 365) { $sev = 'Low' }
-                $res = "$($lc.Product): security updates until $($lc.End.ToString('yyyy-MM-dd')) ($days days left)"
+                $res = "$($lc.Product): security updates until $(Get-HAStamp 'yyyy-MM-dd' $lc.End) ($days days left)"
             }
         }
         Add-HAFinding -ID 'HA-6006' -Category $cat -Name 'Operating system still receives security updates' -Severity $sev -Result $res `
@@ -2800,6 +2850,8 @@ Function Test-HAFirewallRuleMatch {
 
 Function Add-HAPortExposure {
     # Adds Firewall / Reachable columns to the listener rows and returns summary data.
+    # A block rule limited to some remote addresses leaves the port open for everybody else: it is
+    # mentioned, but only a block rule for any address closes the port.
     Param ($Ports, $Fw)
     $reach = @()
     foreach ($p in @($Ports)) {
@@ -2812,12 +2864,15 @@ Function Add-HAPortExposure {
             If ($off.Count) { $verdict = 'Reachable - firewall disabled (' + (($off | ForEach-Object { $_.Name }) -join ', ') + ')'; $reachable = $true }
             Else {
                 $block = @($Fw.rules | Where-Object { $_.Action -eq 'Block' -and (Test-HAFirewallRuleMatch $_ $p $Fw.activeProfiles) })
+                $scoped = @($block | Where-Object { [string](Get-HAProp $_ 'RemoteAddress') -notin @('', '*', 'Any') })
+                $block = @($block | Where-Object { [string](Get-HAProp $_ 'RemoteAddress') -in @('', '*', 'Any') })
                 $allow = @($Fw.rules | Where-Object { $_.Action -eq 'Allow' -and (Test-HAFirewallRuleMatch $_ $p $Fw.activeProfiles) })
                 If ($block.Count) { $verdict = 'Blocked by rule: ' + (Join-HAList ($block | ForEach-Object { $_.Name } | Select-Object -Unique) 3); $reachable = $false }
                 ElseIf ($allow.Count) {
                     $verdict = 'Reachable - allowed by: ' + (Join-HAList ($allow | ForEach-Object { "$($_.Name) [remote: $($_.RemoteAddress)]" } | Select-Object -Unique) 3); $reachable = $true
                 } ElseIf (@($active | Where-Object { $_.DefaultInboundAction -eq 'Allow' }).Count) { $verdict = 'Reachable - default inbound action Allow'; $reachable = $true }
                 Else { $verdict = 'Not reachable - no inbound allow rule (default block)'; $reachable = $false }
+                If ($scoped.Count -and $reachable) { $verdict += ' - except the addresses blocked by: ' + (Join-HAList ($scoped | ForEach-Object { "$($_.Name) [remote: $($_.RemoteAddress)]" } | Select-Object -Unique) 3) }
             }
         }
         $p | Add-Member -NotePropertyName Firewall -NotePropertyValue $verdict -Force
@@ -3468,24 +3523,38 @@ Function Test-HALogging {
 $Script:EolDates = @{
     'PHP|5' = '2018-12-31'; 'PHP|7.0' = '2019-01-10'; 'PHP|7.1' = '2019-12-01'; 'PHP|7.2' = '2020-11-30'; 'PHP|7.3' = '2021-12-06'; 'PHP|7.4' = '2022-11-28'
     'PHP|8.0' = '2023-11-26'; 'PHP|8.1' = '2025-12-31'; 'PHP|8.2' = '2026-12-31'; 'PHP|8.3' = '2027-12-31'; 'PHP|8.4' = '2028-12-31'
+    'PHP|8.5' = '2029-12-31'; 'PHP|8.6' = '2030-12-31'
     'Python|2' = '2020-01-01'; 'Python|3.5' = '2020-09-13'; 'Python|3.6' = '2021-12-23'; 'Python|3.7' = '2023-06-27'; 'Python|3.8' = '2024-10-07'
     'Python|3.9' = '2025-10-31'; 'Python|3.10' = '2026-10-31'; 'Python|3.11' = '2027-10-31'; 'Python|3.12' = '2028-10-31'; 'Python|3.13' = '2029-10-31'
+    'Python|3.14' = '2030-10-31'; 'Python|3.15' = '2031-10-31'
     'Node.js|10' = '2021-04-30'; 'Node.js|11' = '2019-06-01'; 'Node.js|12' = '2022-04-30'; 'Node.js|13' = '2020-06-01'; 'Node.js|14' = '2023-04-30'
     'Node.js|15' = '2021-06-01'; 'Node.js|16' = '2023-09-11'; 'Node.js|17' = '2022-06-01'; 'Node.js|18' = '2025-04-30'; 'Node.js|19' = '2023-06-01'
     'Node.js|20' = '2026-04-30'; 'Node.js|21' = '2024-06-01'; 'Node.js|22' = '2027-04-30'; 'Node.js|23' = '2025-06-01'; 'Node.js|24' = '2028-04-30'
+    'Node.js|25' = '2026-06-01'; 'Node.js|26' = '2029-04-30'
     'PostgreSQL|9' = '2021-11-11'; 'PostgreSQL|10' = '2022-11-10'; 'PostgreSQL|11' = '2023-11-09'; 'PostgreSQL|12' = '2024-11-21'; 'PostgreSQL|13' = '2025-11-13'
     'PostgreSQL|14' = '2026-11-12'; 'PostgreSQL|15' = '2027-11-11'; 'PostgreSQL|16' = '2028-11-09'; 'PostgreSQL|17' = '2029-11-08'
+    'PostgreSQL|18' = '2030-11-14'; 'PostgreSQL|19' = '2031-11-19'
     'MySQL|5.5' = '2018-12-31'; 'MySQL|5.6' = '2021-02-01'; 'MySQL|5.7' = '2023-10-31'; 'MySQL|8.0' = '2026-04-30'; 'MySQL|8.4' = '2032-04-30'
+    'MySQL|8.1' = '2023-10-25'; 'MySQL|8.2' = '2024-01-16'; 'MySQL|8.3' = '2024-04-30'; 'MySQL|9.0' = '2024-10-15'; 'MySQL|9.1' = '2025-01-21'
+    'MySQL|9.2' = '2025-04-15'; 'MySQL|9.3' = '2025-07-22'; 'MySQL|9.4' = '2025-10-21'; 'MySQL|9.5' = '2026-01-20'; 'MySQL|9.6' = '2026-04-21'
+    'MySQL|9.7' = '2034-04-30'
     'MariaDB|10.0' = '2019-03-31'; 'MariaDB|10.1' = '2020-10-17'; 'MariaDB|10.2' = '2022-05-23'; 'MariaDB|10.3' = '2023-05-25'; 'MariaDB|10.4' = '2024-06-18'
     'MariaDB|10.5' = '2025-06-24'; 'MariaDB|10.6' = '2026-07-06'; 'MariaDB|10.11' = '2028-02-16'; 'MariaDB|11.4' = '2029-05-29'
+    'MariaDB|10.7' = '2023-02-09'; 'MariaDB|10.8' = '2023-05-20'; 'MariaDB|10.9' = '2023-08-22'; 'MariaDB|10.10' = '2023-11-17'; 'MariaDB|11.0' = '2024-06-06'
+    'MariaDB|11.1' = '2024-08-21'; 'MariaDB|11.2' = '2024-11-21'; 'MariaDB|11.3' = '2024-05-29'; 'MariaDB|11.5' = '2024-11-21'; 'MariaDB|11.6' = '2025-02-13'
+    'MariaDB|11.7' = '2025-05-12'; 'MariaDB|11.8' = '2028-06-04'; 'MariaDB|12.0' = '2025-11-18'; 'MariaDB|12.1' = '2026-02-13'; 'MariaDB|12.2' = '2026-05-28'
+    'MariaDB|12.3' = '2029-06-12'
     'Apache Tomcat|7.0' = '2021-03-31'; 'Apache Tomcat|8.0' = '2018-06-30'; 'Apache Tomcat|8.5' = '2024-03-31'; 'Apache Tomcat|10.0' = '2022-10-31'
+    'Apache Tomcat|9.0' = '2027-03-31'
     'Apache httpd|2.0' = '2013-07-10'; 'Apache httpd|2.2' = '2018-01-01'
     '.NET|2.1' = '2021-08-21'; '.NET|2.2' = '2019-12-23'; '.NET|3.0' = '2020-03-03'; '.NET|3.1' = '2022-12-13'; '.NET|5' = '2022-05-10'
     '.NET|6' = '2024-11-12'; '.NET|7' = '2024-05-14'; '.NET|8' = '2026-11-10'; '.NET|9' = '2026-11-10'; '.NET|10' = '2028-11-14'
+    '.NET|11' = '2028-11-14'
     '.NET Framework|4.0' = '2016-01-12'; '.NET Framework|4.5' = '2016-01-12'; '.NET Framework|4.5.1' = '2016-01-12'; '.NET Framework|4.5.2' = '2022-04-26'
     '.NET Framework|4.6' = '2022-04-26'; '.NET Framework|4.6.1' = '2022-04-26'; '.NET Framework|3.5' = '2029-01-09'
     'SQL Server|9' = '2016-04-12'; 'SQL Server|10' = '2019-07-09'; 'SQL Server|11' = '2022-07-12'; 'SQL Server|12' = '2024-07-09'
     'SQL Server|13' = '2026-07-14'; 'SQL Server|14' = '2027-10-12'; 'SQL Server|15' = '2030-01-08'; 'SQL Server|16' = '2033-01-11'
+    'SQL Server|17' = '2036-01-06'
 }
 # Components whose end of life is judged more severely (servers usually reachable from the network).
 $Script:EolServerComponents = @('SQL Server', 'PostgreSQL', 'MySQL', 'MariaDB', 'Apache Tomcat', 'Apache httpd')
@@ -3636,11 +3705,20 @@ Function Get-HAPasswordPolicyInventory {
     # --- LAPS (Windows LAPS policy / legacy Microsoft LAPS client) ---
     $laps = [ordered]@{ product = 'None detected'; backup = ''; detail = '' }
     $winLaps = $null
-    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS', 'HKLM:\SOFTWARE\Policies\Microsoft Windows\LAPS') {
-        try { $v = Get-HAProp (Get-ItemProperty -Path $k -ErrorAction Stop) 'BackupDirectory'; If ($null -ne $v) { $winLaps = [int]$v; $laps.detail = $k } } catch { <# ignored: not configured #> }
+    # Windows LAPS reads these keys in this order and uses the first one that holds a setting;
+    # settings are never merged between keys. BackupDirectory absent = 0 = disabled.
+    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Policies\LAPS',                         # Intune (LAPS CSP)
+                   'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS',  # Group Policy
+                   'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config') {  # local configuration
+        $key = $null; try { $key = Get-ItemProperty -Path $k -ErrorAction Stop } catch { <# ignored: not configured #> }
+        If ($null -eq $key -or -not @($key.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }).Count) { continue }
+        $winLaps = 0; $v = Get-HAProp $key 'BackupDirectory'
+        If ("$v" -match '^\d+$') { $winLaps = [int]$v }
+        $laps.detail = $k
+        break
     }
     If ($null -ne $winLaps -and $winLaps -gt 0) {
-        $laps.product = 'Windows LAPS'; $laps.backup = @{ 1 = 'Microsoft Entra ID'; 2 = 'Active Directory' }[$winLaps]
+        $laps.product = 'Windows LAPS'; $laps.backup = [string]@{ 1 = 'Microsoft Entra ID'; 2 = 'Active Directory' }[$winLaps]
     } Else {
         $legacy = $false
         try { $legacy = ([string](Get-HAProp (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft Services\AdmPwd' -ErrorAction Stop) 'AdmPwdEnabled') -eq '1') } catch { <# ignored: not configured #> }
@@ -4699,15 +4777,17 @@ Function Get-HAHardeningKittyData {
     $data = [ordered]@{ available = $false; list = ''; source = ''; rows = @(); score = $null; scoreSource = ''; stats = $null }
     $csv = $HardeningKittyReport
     $hkLog = $null
+    $Script:HkRawFiles = @()
 
     If ($RunHardeningKitty -and -not $csv) {
         try {
             If ($HardeningKittyPath) { Import-Module -Name $HardeningKittyPath -Force -ErrorAction Stop }
             ElseIf (-not (Get-Command -Name Invoke-HardeningKitty -ErrorAction SilentlyContinue)) { Import-Module -Name HardeningKitty -ErrorAction Stop }
-            $csv = Join-Path -Path $OutDir -ChildPath ("hardeningkitty_report_" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+            $csv = Join-Path -Path $OutDir -ChildPath ("hardeningkitty_report_" + (Get-HAStamp 'yyyyMMdd-HHmmss') + '.csv')
             # HardeningKitty is called as published: Audit mode (read-only), its own finding list,
             # its own checks and scoring. -Log only makes it write its protocol (with its score line).
-            $hkLog = Join-Path -Path $OutDir -ChildPath ("hardeningkitty_log_" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+            $hkLog = Join-Path -Path $OutDir -ChildPath ("hardeningkitty_log_" + (Get-HAStamp 'yyyyMMdd-HHmmss') + '.log')
+            $Script:HkRawFiles = @($csv, $hkLog)
             $hkArgs = @{ Mode = 'Audit'; Report = $true; ReportFile = $csv; Log = $true; LogFile = $hkLog; SkipMachineInformation = $true }
             If ($FileFindingList) { $hkArgs['FileFindingList'] = $FileFindingList }
             If ($Script:Ui) {
@@ -4766,7 +4846,7 @@ Function Get-HADemoData {
     $ctx = [ordered]@{
         hostname = 'WKS-CLIENT-A-01'; domain = 'client-a.local'; netbiosDomain = 'CLIENT-A'; partOfDomain = $true
         domainRole = 'Member workstation'; domainRoleId = 1; os = 'Microsoft Windows 11 Enterprise (24H2)'; build = '10.0.26100'; productType = 1; buildNumber = '26100'
-        isAdmin = $true; generated = (Get-Date -Format 'yyyy-MM-dd HH:mm'); toolVersion = $Script:ToolVersion
+        isAdmin = $true; generated = (Get-HAStamp 'yyyy-MM-dd HH:mm'); toolVersion = $Script:ToolVersion
         staleDays = $StaleDays; pseudonymized = $false; demo = $true
     }
     Function Acc($n, $rid, $en, $adm, $last, $pwdAge, $never, $req) {
@@ -5033,7 +5113,7 @@ Function Get-HADemoData {
             (I 'Total Memory' '12288 MB'); (I 'Total Hard Drive' '220.0 GB - C: 120.0 GB (35.1 GB free); D: 100.0 GB (61.4 GB free)')
             (I 'Display' '1524 x 692 pixels, true colour'); (I 'BIOS Version' 'INTEL - 6040000 (2020-12-09 00:00)'); (I 'Secure Boot' 'Disabled')
             (I 'User Account (running the audit)' 'CLIENT-A\auditor-it'); (I 'Logged-on user (console)' 'CLIENT-A\USER-01')
-            (I 'Last boot' (D 26)); (I 'System Uptime' '26 Days 13 Hours 42 Minutes'); (I 'Local Time' ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ((UTC+01:00) West Central Africa)'))
+            (I 'Last boot' (D 26)); (I 'System Uptime' '26 Days 13 Hours 42 Minutes'); (I 'Local Time' ((Get-HAStamp 'yyyy-MM-dd HH:mm:ss') + ' ((UTC+01:00) West Central Africa)'))
         )
         os = @(
             (I 'Edition' 'Enterprise'); (I 'Version (feature update)' '24H2'); (I 'Install Date' '2024-11-11 18:22'); (I 'Registered Owner' 'Windows User')
@@ -5384,7 +5464,7 @@ Function Invoke-HAAssessment {
             Add-HAError -Collector 'Context' -Message $_.Exception.Message
             $Script:Context = [ordered]@{
                 hostname = [string]$env:COMPUTERNAME; domain = ''; netbiosDomain = ''; partOfDomain = $false; domainRole = 'Unknown'; domainRoleId = -1
-                os = 'Unknown'; build = ''; productType = -1; buildNumber = ''; isAdmin = (Test-HAIsAdmin); generated = (Get-Date -Format 'yyyy-MM-dd HH:mm'); toolVersion = $Script:ToolVersion
+                os = 'Unknown'; build = ''; productType = -1; buildNumber = ''; isAdmin = (Test-HAIsAdmin); generated = (Get-HAStamp 'yyyy-MM-dd HH:mm'); toolVersion = $Script:ToolVersion
                 staleDays = $StaleDays; pseudonymized = [bool]$Pseudonymize; demo = $false
             }
         }
@@ -5461,11 +5541,11 @@ Function Invoke-HAAssessment {
         try {
             & eventcreate.exe /ID 999 /L APPLICATION /T WARNING /SO HardenAudit /D "HardenAudit SIEM canary $token - authorized audit test, no action required" | Out-Null
             If ($LASTEXITCODE -ne 0) { throw "eventcreate exit code $LASTEXITCODE" }
-            $canary = [ordered]@{ token = $token; time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
+            $canary = [ordered]@{ token = $token; time = (Get-HAStamp 'yyyy-MM-dd HH:mm:ss') }
             Write-HAMessage -Text "Canary event written (Application log, ID 999). Search '$token' in the SIEM." -Level Warning
         } catch { Add-HAError -Collector 'Canary' -Message $_.Exception.Message }
     } ElseIf ($Demo) {
-        $canary = [ordered]@{ token = 'HA-DEMO0000TKN'; time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
+        $canary = [ordered]@{ token = 'HA-DEMO0000TKN'; time = (Get-HAStamp 'yyyy-MM-dd HH:mm:ss') }
     }
 
     # ---- Score (same formula as HardeningKitty) ----
@@ -5517,7 +5597,7 @@ Function Invoke-HAAssessment {
     }
 
     If ($Script:Ui) { Start-HAStep -Label 'Writing the report' }
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $stamp = Get-HAStamp 'yyyyMMdd-HHmmss'
     $hostLabel = $Script:Context.hostname
     If ($Pseudonymize) {
         If ($Demo) { $map = @{ 'WKS-CLIENT-A-01' = 'HOST-01'; 'client-a.local' = 'CLIENT-A'; 'svc_backup' = 'USER-04' } }
@@ -5534,6 +5614,13 @@ Function Invoke-HAAssessment {
         New-Item -Path $mapDir -ItemType Directory -Force | Out-Null
         $map.GetEnumerator() | Sort-Object -Property Value | ForEach-Object { [pscustomobject]@{ Pseudonym = $_.Value; Original = $_.Key } } |
             Export-Csv -LiteralPath (Join-Path -Path $mapDir -ChildPath "pseudonym_mapping_$stamp.csv") -NoTypeInformation -Encoding UTF8
+        # HardeningKitty's own report and log hold the real names (user rights, legal notice, log header):
+        # they are kept with the mapping, their rows are in the report with the names replaced.
+        foreach ($f in @($Script:HkRawFiles)) {
+            If (-not $f -or -not (Test-Path -LiteralPath $f)) { continue }
+            try { Move-Item -LiteralPath $f -Destination $mapDir -Force -ErrorAction Stop }
+            catch { Write-HAMessage -Text "$(Split-Path -Path $f -Leaf) could not be moved to _mapping_KEEP_ON_SITE: it holds real names, do NOT take it off site." -Level Error }
+        }
         Write-HAMessage -Text "Pseudonym mapping written to $mapDir - do NOT take it off site." -Level Warning
     }
 
