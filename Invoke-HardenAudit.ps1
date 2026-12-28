@@ -140,7 +140,7 @@ Param (
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Continue'
 
-$Script:ToolVersion = '1.1.1'
+$Script:ToolVersion = '1.1.2'
 $Script:Findings    = New-Object System.Collections.Generic.List[object]
 $Script:Errors      = New-Object System.Collections.Generic.List[object]
 $Script:HkRawFiles  = @()      # report and log written by HardeningKitty in this run
@@ -424,7 +424,7 @@ $Script:SoftwareRules = @(
     @{ ID = 'HA-3102'; Name = 'Microsoft Silverlight (end of life)';            Pattern = 'Microsoft Silverlight';                            Severity = 'High';   Reason = 'End of support since October 2021.' }
     @{ ID = 'HA-3103'; Name = 'Python 2.x (end of life)';                       Pattern = '^Python 2\.';                                      Severity = 'High';   Reason = 'End of life since January 2020.' }
     @{ ID = 'HA-3104'; Name = 'Java 6 / Java 7 (end of life)';                  Pattern = '^Java( \(TM\))? ?(6|7)\b|^Java\(TM\) (6|7)\b';      Severity = 'High';   Reason = 'Unsupported Java runtimes with many public exploits.' }
-    @{ ID = 'HA-3105'; Name = 'Microsoft Office 2007-2019 (end of support)';    Pattern = '^Microsoft (Office|Visio|Project)\b.*\b(2007|2010|2013|2016|2019)\b'; Severity = 'High'; Reason = 'Office 2016 and 2019 reached end of support on 14 October 2025; older versions earlier.' }
+    @{ ID = 'HA-3105'; Name = 'Microsoft Office 2007-2021 (end of support)';    Pattern = '^Microsoft (Office|Visio|Project)\b.*\b(2007|2010|2013|2016|2019|2021)\b'; Severity = 'High'; Reason = 'Office 2021 and LTSC 2021 reached end of support on 13 October 2026, Office 2016 and 2019 on 14 October 2025; older versions earlier.' }
     @{ ID = 'HA-3106'; Name = 'Microsoft SQL Server 2014 or older (end of support)'; Pattern = '^Microsoft SQL Server (2005|2008|2012|2014)\b(?!.*(Native Client|Management Objects|Compact|LocalDB|ODBC|T-SQL|Transact))'; Severity = 'High'; Reason = 'SQL Server 2014 extended support ended in July 2024; older versions earlier.' }
     @{ ID = 'HA-3107'; Name = 'Microsoft Exchange Server 2019 or older (end of support)'; Pattern = '^Microsoft Exchange Server (2010|2013|2016|2019)'; Severity = 'High'; Reason = 'Exchange 2016/2019 reached end of support on 14 October 2025.' }
     @{ ID = 'HA-3108'; Name = 'WinRAR older than 7.13';                         Pattern = '^WinRAR';                FixedVersion = '7.13';    Severity = 'High';   Reason = 'CVE-2025-8088 (path traversal exploited in the wild) fixed in 7.13.' }
@@ -551,7 +551,7 @@ Function Start-HAUi {
                         If ($S.Watch -and ($i % 6 -eq 0)) {
                             try {
                                 $fs = [System.IO.File]::Open($S.Watch, 'Open', 'Read', 'ReadWrite'); $sr = New-Object System.IO.StreamReader($fs); $n = 0
-                                while ($null -ne ($l = $sr.ReadLine())) { If ($l.StartsWith('ID ')) { $n++ } }
+                                while ($null -ne ($l = $sr.ReadLine())) { If ($l.StartsWith('ID ', [StringComparison]::Ordinal)) { $n++ } }
                                 $sr.Close()
                             } catch { }
                         }
@@ -894,8 +894,8 @@ Function ConvertTo-HAUInt32 {
 Function Compare-HAVersion {
     # Loose numeric comparison ("7.13.0" vs "7.13", "24.09" vs "23.01"). Returns -1, 0, 1.
     Param ([string] $A, [string] $B)
-    $na = @([regex]::Matches($A, '\d+') | ForEach-Object { [long]$_.Value })
-    $nb = @([regex]::Matches($B, '\d+') | ForEach-Object { [long]$_.Value })
+    $na = @([regex]::Matches($A, '\d+') | ForEach-Object { If ($_.Value.Length -gt 18) { [long]::MaxValue } Else { [long]$_.Value } })
+    $nb = @([regex]::Matches($B, '\d+') | ForEach-Object { If ($_.Value.Length -gt 18) { [long]::MaxValue } Else { [long]$_.Value } })
     $len = [Math]::Max($na.Count, $nb.Count)
     For ($i = 0; $i -lt $len; $i++) {
         $x = 0; $y = 0
@@ -1003,7 +1003,7 @@ Function Get-HAParentPath {
     Param ([string] $Path)
     If (-not $Path) { return $null }
     $t = $Path.TrimEnd('\')
-    $i = $t.LastIndexOf('\')
+    $i = $t.LastIndexOf([char]'\')
     If ($i -le 0) { return $null }
     $parent = $t.Substring(0, $i)
     If ($parent -match '^[A-Za-z]:$') { $parent += '\' }
@@ -1383,8 +1383,8 @@ Function Get-HAAccountInventory {
     # --- Local user accounts ---
     $now = Get-Date
     $inv.accounts = @(Get-LocalUser -ErrorAction Stop | ForEach-Object {
-        $days = $null; If ($_.LastLogon) { $days = [int]($now - $_.LastLogon).TotalDays }
-        $age  = $null; If ($_.PasswordLastSet) { $age = [int]($now - $_.PasswordLastSet).TotalDays }
+        $days = $null; If ($_.LastLogon -and $_.LastLogon.Year -gt 1980) { $days = [int]($now - $_.LastLogon).TotalDays }
+        $age  = $null; If ($_.PasswordLastSet -and $_.PasswordLastSet.Year -gt 1980) { $age = [int]($now - $_.PasswordLastSet).TotalDays }
         [pscustomobject][ordered]@{
             Name                 = [string]$_.Name
             SID                  = [string]$_.SID.Value
@@ -1473,7 +1473,7 @@ Function Get-HASoftwareInventory {
             $version = ''; If ($p['DisplayVersion']) { $version = [string]$i.DisplayVersion }
             $publisher = ''; If ($p['Publisher']) { $publisher = [string]$i.Publisher }
             $date = $null
-            If ($p['InstallDate'] -and "$($i.InstallDate)" -match '^(\d{4})(\d{2})(\d{2})$') { $date = "$($Matches[1])-$($Matches[2])-$($Matches[3])" }
+            If ($p['InstallDate'] -and "$($i.InstallDate)" -match '^(\d{4})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$') { $date = "$($Matches[1])-$($Matches[2])-$($Matches[3])" }
             $key = "$($i.DisplayName)|$version|$($s.Scope)"
             If ($seen.ContainsKey($key)) { continue }
             $seen[$key] = $true
@@ -1520,8 +1520,8 @@ Function Get-HAServiceImagePath {
     Param ([string] $PathName)
     If (-not $PathName) { return $null }
     $p = [Environment]::ExpandEnvironmentVariables($PathName.Trim())
-    If ($p.StartsWith('"')) {
-        $end = $p.IndexOf('"', 1)
+    If ($p.StartsWith('"', [StringComparison]::Ordinal)) {
+        $end = $p.IndexOf([char]'"', 1)
         If ($end -gt 1) { return $p.Substring(1, $end - 1) }
     }
     $m = [regex]::Match($p, '^(.+?\.(exe|com|bat|cmd))(\s|$)', 'IgnoreCase')
@@ -1564,7 +1564,7 @@ Function Get-HAShareInventory {
             If (-not $image -or $image -notmatch '^([A-Za-z]:\\|\\\\)') { continue }   # absolute Windows path only
             # Unquoted path with spaces outside the Windows folder
             $raw = ([string]$svc.PathName).Trim()
-            If (-not $raw.StartsWith('"') -and $image -match '\s' -and $image -notlike "$winDir\*") {
+            If (-not $raw.StartsWith('"', [StringComparison]::Ordinal) -and $image -match '\s' -and $image -notlike "$winDir\*") {
                 $inv.unquoted += [pscustomobject][ordered]@{ Service = [string]$svc.Name; PathName = $raw; StartName = [string]$svc.StartName }
             }
             If ($image -like "$winDir\*") { continue }
@@ -1767,7 +1767,8 @@ Function ConvertFrom-HAInstalledOn {
         If ([datetime]::TryParseExact($Text, $f, $inv, [System.Globalization.DateTimeStyles]::None, [ref]$d)) { return $d }
     }
     $d = [datetime]::MinValue
-    If ([datetime]::TryParse($Text, [ref]$d)) { return $d }
+    $cul = $Script:UserCulture; If (-not $cul) { $cul = [System.Globalization.CultureInfo]::CurrentCulture }   # last resort: the format of the user
+    If ([datetime]::TryParse($Text, $cul, [System.Globalization.DateTimeStyles]::None, [ref]$d)) { return $d }
     return $null
 }
 
@@ -2301,7 +2302,7 @@ Function Get-HASecurityPolicyInventory {
     If ($sec.ContainsKey('Registry Values')) {
         $types = @{ '1' = 'REG_SZ'; '2' = 'REG_EXPAND_SZ'; '3' = 'REG_BINARY'; '4' = 'REG_DWORD'; '7' = 'REG_MULTI_SZ' }
         $inv.registryValues = @(foreach ($kv in $sec['Registry Values']) {
-            $full = $kv[0]; $i = $full.LastIndexOf('\')
+            $full = $kv[0]; $i = $full.LastIndexOf([char]'\')
             $t, $v = $kv[1].Split(',', 2)
             [pscustomobject][ordered]@{ Path = $full.Substring(0, $i); Name = $full.Substring($i + 1); Type = $(If ($types.ContainsKey($t)) { $types[$t] } Else { $t }); Value = ([string]$v).Trim('"') }
         })
@@ -2430,7 +2431,7 @@ Function Build-HACisView {
     # Catalogue: the CIS list actually used, else the recommended one for this host
     $catFiles = @()
     If ($isCis -and $FileFindingList -and (Test-Path -LiteralPath $FileFindingList)) { $catFiles += $FileFindingList; If ($recU) { $catFiles += $recU } }
-    Else { $catFiles = @($recM, $recU) | Where-Object { $_ } }
+    Else { $catFiles = @(@($recM, $recU) | Where-Object { $_ }) }
     $cat = $null; try { If ($catFiles.Count) { $cat = Get-HACisCatalog -ListPaths $catFiles } } catch { Add-HAError -Collector 'CIS Benchmark' -Message "CIS catalogue: $($_.Exception.Message)" }
     Function Lbl($type, $key) { If ($cat -and $key -and $cat[$type].ContainsKey($key)) { return ($cat[$type][$key] -join ' | ') }; return '' }
 
@@ -2478,7 +2479,7 @@ Function Build-HACisView {
         }
         foreach ($c in $Script:UserRightNames.Keys) {
             $raw = ''; If ($SecPol.privilegeRights.Contains($c)) { $raw = [string]$SecPol.privilegeRights[$c] }
-            $who = @($raw.Split(',') | Where-Object { $_ } | ForEach-Object { $e = $_.Trim(); If ($e.StartsWith('*')) { Resolve-HASid $e.Substring(1) } Else { $e } })
+            $who = @($raw.Split(',') | Where-Object { $_ } | ForEach-Object { $e = $_.Trim(); If ($e.StartsWith('*', [StringComparison]::Ordinal)) { Resolve-HASid $e.Substring(1) } Else { $e } })
             $det.userRights += [pscustomobject][ordered]@{ Section = '2.2'; Right = $Script:UserRightNames[$c]; Constant = $c
                                                           AssignedTo = $(If ($who.Count) { $who -join '; ' } Else { 'No one' }); Cis = (Lbl 'Rights' $c) }
         }
@@ -2627,40 +2628,57 @@ Function Test-HAAccounts {
 Function Get-HALifecycle {
     Param ([int] $ProductType, [string] $Build, [string] $EditionId)
     $b = 0; [void][int]::TryParse($Build, [ref]$b)
-    $ltsc = ($EditionId -match 'S(N)?$' -and $EditionId -match 'Enterprise')          # EnterpriseS, IoTEnterpriseS...
-    $ent = ($EditionId -match 'Enterprise|Education') -and -not $ltsc
-    Function L($name, $date) { return @{ Product = $name; End = $(If ($date) { [datetime]::ParseExact($date, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture) } Else { $null }) } }
+    $ltsc = ($EditionId -match 'S(N|K)?$' -and $EditionId -match 'Enterprise')          # EnterpriseS, IoTEnterpriseS, IoTEnterpriseSK
+    # Enterprise and Education have a longer servicing than Home / Pro. "ProfessionalEducation" follows Pro;
+    # ServerRdsh is Windows Enterprise multi-session (it reports itself as a server).
+    $ent = ($EditionId -match 'Enterprise|Education|^ServerRdsh$' -and $EditionId -notmatch '^Professional') -and -not $ltsc
+    If ($EditionId -eq 'ServerRdsh') { $ProductType = 1 }
+    Function D($date) { If ($date) { return [datetime]::ParseExact($date, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture) }; return $null }
+    # EsuEnd = last day of the Extended Security Updates, for the products that have them
+    Function L($name, $date, $esuEnd = '') { return @{ Product = $name; End = (D $date); EsuEnd = (D $esuEnd) } }
     If ($ProductType -ne 1) {
         Switch ($b) {
-            { $_ -in 6001, 6002, 6003 } { return (L 'Windows Server 2008' '2020-01-14') }
-            { $_ -in 7600, 7601 }       { return (L 'Windows Server 2008 R2' '2020-01-14') }
-            9200  { return (L 'Windows Server 2012' '2023-10-10') }
-            9600  { return (L 'Windows Server 2012 R2' '2023-10-10') }
-            14393 { return (L 'Windows Server 2016' '2027-01-12') }
-            17763 { return (L 'Windows Server 2019' '2029-01-09') }
+            { $_ -in 6001, 6002, 6003 } { return (L 'Windows Server 2008' '2020-01-14' '2023-01-10') }
+            { $_ -in 7600, 7601 }       { return (L 'Windows Server 2008 R2' '2020-01-14' '2023-01-10') }
+            9200  { return (L 'Windows Server 2012' '2023-10-10' '2026-10-13') }
+            9600  { return (L 'Windows Server 2012 R2' '2023-10-10' '2026-10-13') }
+            14393 { return (L 'Windows Server 2016' '2027-01-12' '2030-01-08') }
+            16299 { return (L 'Windows Server, version 1709 (Semi-Annual Channel)' '2019-04-09') }
+            17134 { return (L 'Windows Server, version 1803 (Semi-Annual Channel)' '2019-11-12') }
+            17763 { If ($EditionId -match 'ACor$') { return (L 'Windows Server, version 1809 (Semi-Annual Channel)' '2020-11-10') } Else { return (L 'Windows Server 2019' '2029-01-09') } }
+            18362 { return (L 'Windows Server, version 1903 (Semi-Annual Channel)' '2020-12-08') }
+            18363 { return (L 'Windows Server, version 1909 (Semi-Annual Channel)' '2021-05-11') }
+            19041 { return (L 'Windows Server, version 2004 (Semi-Annual Channel)' '2021-12-14') }
+            19042 { return (L 'Windows Server, version 20H2 (Semi-Annual Channel)' '2022-08-09') }
             20348 { return (L 'Windows Server 2022' '2031-10-14') }
             25398 { return (L 'Windows Server, version 23H2 (Annual Channel)' '2026-05-12') }
             26100 { return (L 'Windows Server 2025' '2034-11-14') }
         }
         return (L "Windows Server (build $Build)" $null)
     }
-    If ($b -in 7600, 7601) { return (L 'Windows 7' '2020-01-14') }
+    If ($b -in 7600, 7601) { return (L 'Windows 7' '2020-01-14' '2023-01-10') }
     If ($b -eq 9200) { return (L 'Windows 8' '2016-01-12') }
     If ($b -eq 9600) { return (L 'Windows 8.1' '2023-01-10') }
     If ($b -ge 10240 -and $b -lt 22000) {
         If ($ltsc) {
             Switch ($b) {
                 10240 { return (L 'Windows 10 Enterprise LTSB 2015' '2025-10-14') }
-                14393 { return (L 'Windows 10 Enterprise LTSB 2016' '2026-10-13') }
+                14393 { return (L 'Windows 10 Enterprise LTSB 2016' '2026-10-13' '2029-10-09') }
                 17763 { return (L 'Windows 10 Enterprise LTSC 2019' '2029-01-09') }
-                19044 { If ($EditionId -match 'IoT') { return (L 'Windows 10 IoT Enterprise LTSC 2021' '2032-01-13') } Else { return (L 'Windows 10 Enterprise LTSC 2021' '2027-01-12') } }
+                19044 { If ($EditionId -match 'IoT') { return (L 'Windows 10 IoT Enterprise LTSC 2021' '2032-01-13') } Else { return (L 'Windows 10 Enterprise LTSC 2021' '2027-01-12' '2030-01-08') } }
             }
         }
-        If ($b -eq 19045) { return (L 'Windows 10 22H2 (consumer / Pro / Enterprise; ESU may apply)' '2025-10-14') }
-        return (L "Windows 10 (build $b, version out of servicing)" '2024-06-11')
+        If ($b -eq 19045) { return (L 'Windows 10 22H2 (consumer / Pro / Enterprise; ESU may apply)' '2025-10-14' '2028-10-10') }
+        # build = version, end for Home / Pro, end for Enterprise / Education
+        $w10 = @{ 10240 = @('1507', '2017-05-09', '2017-05-09'); 10586 = @('1511', '2017-10-10', '2017-10-10'); 14393 = @('1607', '2018-04-10', '2019-04-09')
+            15063 = @('1703', '2018-10-09', '2019-10-08'); 16299 = @('1709', '2019-04-09', '2020-10-13'); 17134 = @('1803', '2019-11-12', '2021-05-11')
+            17763 = @('1809', '2020-11-10', '2021-05-11'); 18362 = @('1903', '2020-12-08', '2020-12-08'); 18363 = @('1909', '2021-05-11', '2022-05-10')
+            19041 = @('2004', '2021-12-14', '2021-12-14'); 19042 = @('20H2', '2022-05-10', '2023-05-09'); 19043 = @('21H1', '2022-12-13', '2022-12-13'); 19044 = @('21H2', '2023-06-13', '2024-06-11') }
+        If ($w10.ContainsKey($b)) { $v = $w10[$b]; If ($ent) { return (L "Windows 10 $($v[0]) Enterprise/Education" $v[2]) } Else { return (L "Windows 10 $($v[0]) Home/Pro" $v[1]) } }
+        return (L "Windows 10 (build $b)" $null)
     }
     Switch ($b) {
-        22000 { return (L 'Windows 11 21H2' '2024-10-08') }
+        22000 { If ($ent) { return (L 'Windows 11 21H2 Enterprise/Education' '2024-10-08') } Else { return (L 'Windows 11 21H2 Home/Pro' '2023-10-10') } }
         22621 { If ($ent) { return (L 'Windows 11 22H2 Enterprise/Education' '2025-10-14') } Else { return (L 'Windows 11 22H2 Home/Pro' '2024-10-08') } }
         22631 { If ($ent) { return (L 'Windows 11 23H2 Enterprise/Education' '2026-11-10') } Else { return (L 'Windows 11 23H2 Home/Pro' '2025-11-11') } }
         26100 {
@@ -2795,7 +2813,8 @@ Function Test-HAUpdates {
             $Script:OsEol.date = Get-HAStamp 'yyyy-MM-dd' $lc.End; $Script:OsEol.daysLeft = $days
             If ($days -lt 0) {
                 $Script:OsEol.status = 'eol'
-                If ($esuTxt) { $sev = 'Medium'; $res = "$($lc.Product): end of standard security updates on $(Get-HAStamp 'yyyy-MM-dd' $lc.End) (passed $(-$days) days ago); Extended Security Updates licence active: $esuTxt" }
+                If ($esuTxt -and $lc.EsuEnd -and $lc.EsuEnd -lt (Get-Date).Date) { $sev = 'High'; $res = "$($lc.Product): end of security updates on $(Get-HAStamp 'yyyy-MM-dd' $lc.End); the Extended Security Updates ended too, on $(Get-HAStamp 'yyyy-MM-dd' $lc.EsuEnd) (licence found: $esuTxt)" }
+                ElseIf ($esuTxt) { $sev = 'Medium'; $res = "$($lc.Product): end of standard security updates on $(Get-HAStamp 'yyyy-MM-dd' $lc.End) (passed $(-$days) days ago); Extended Security Updates licence active: $esuTxt" }
                 Else { $sev = 'High'; $res = "$($lc.Product): end of security updates on $(Get-HAStamp 'yyyy-MM-dd' $lc.End) (passed $(-$days) days ago), no ESU licence found" }
             }
             Else {
@@ -3519,40 +3538,47 @@ Function Test-HALogging {
 # ============================================================================
 
 # Upstream end-of-life dates of runtimes and servers (vendor lifecycle pages, December 2026).
-# Key = "<component>|<branch>". A branch missing from the table is reported as "Not in the table".
+# Key = "<component>|<branch>"; 'supported' = maintained, no end date announced. A branch missing from the table is reported as "Not in the table".
 $Script:EolDates = @{
-    'PHP|5' = '2018-12-31'; 'PHP|7.0' = '2019-01-10'; 'PHP|7.1' = '2019-12-01'; 'PHP|7.2' = '2020-11-30'; 'PHP|7.3' = '2021-12-06'; 'PHP|7.4' = '2022-11-28'
+    'PHP|4' = '2008-08-07'; 'PHP|5.0' = '2005-09-05'; 'PHP|5.1' = '2006-08-24'; 'PHP|5.2' = '2011-01-06'; 'PHP|5.3' = '2014-08-14'; 'PHP|5.4' = '2015-09-14'
+    'PHP|5.5' = '2016-07-21'; 'PHP|5.6' = '2018-12-31'; 'PHP|7.0' = '2019-01-10'; 'PHP|7.1' = '2019-12-01'; 'PHP|7.2' = '2020-11-30'; 'PHP|7.3' = '2021-12-06'; 'PHP|7.4' = '2022-11-28'
     'PHP|8.0' = '2023-11-26'; 'PHP|8.1' = '2025-12-31'; 'PHP|8.2' = '2026-12-31'; 'PHP|8.3' = '2027-12-31'; 'PHP|8.4' = '2028-12-31'
     'PHP|8.5' = '2029-12-31'; 'PHP|8.6' = '2030-12-31'
-    'Python|2' = '2020-01-01'; 'Python|3.5' = '2020-09-13'; 'Python|3.6' = '2021-12-23'; 'Python|3.7' = '2023-06-27'; 'Python|3.8' = '2024-10-07'
-    'Python|3.9' = '2025-10-31'; 'Python|3.10' = '2026-10-31'; 'Python|3.11' = '2027-10-31'; 'Python|3.12' = '2028-10-31'; 'Python|3.13' = '2029-10-31'
+    'Python|2' = '2020-01-01'; 'Python|3.0' = '2009-06-27'; 'Python|3.1' = '2012-04-09'; 'Python|3.2' = '2016-02-20'; 'Python|3.3' = '2017-09-29'; 'Python|3.4' = '2019-03-18'
+    'Python|3.5' = '2020-09-30'; 'Python|3.6' = '2021-12-23'; 'Python|3.7' = '2023-06-27'; 'Python|3.8' = '2024-10-07'
+    'Python|3.9' = '2025-10-31'; 'Python|3.10' = '2026-10-01'; 'Python|3.11' = '2027-10-31'; 'Python|3.12' = '2028-10-31'; 'Python|3.13' = '2029-10-31'
     'Python|3.14' = '2030-10-31'; 'Python|3.15' = '2031-10-31'
+    'Node.js|0' = '2016-12-31'; 'Node.js|4' = '2018-04-30'; 'Node.js|5' = '2016-06-30'; 'Node.js|6' = '2019-04-30'; 'Node.js|7' = '2017-06-30'; 'Node.js|8' = '2019-12-31'; 'Node.js|9' = '2018-06-30'
     'Node.js|10' = '2021-04-30'; 'Node.js|11' = '2019-06-01'; 'Node.js|12' = '2022-04-30'; 'Node.js|13' = '2020-06-01'; 'Node.js|14' = '2023-04-30'
     'Node.js|15' = '2021-06-01'; 'Node.js|16' = '2023-09-11'; 'Node.js|17' = '2022-06-01'; 'Node.js|18' = '2025-04-30'; 'Node.js|19' = '2023-06-01'
     'Node.js|20' = '2026-04-30'; 'Node.js|21' = '2024-06-01'; 'Node.js|22' = '2027-04-30'; 'Node.js|23' = '2025-06-01'; 'Node.js|24' = '2028-04-30'
-    'Node.js|25' = '2026-06-01'; 'Node.js|26' = '2029-04-30'
-    'PostgreSQL|9' = '2021-11-11'; 'PostgreSQL|10' = '2022-11-10'; 'PostgreSQL|11' = '2023-11-09'; 'PostgreSQL|12' = '2024-11-21'; 'PostgreSQL|13' = '2025-11-13'
+    'Node.js|25' = '2026-06-01'; 'Node.js|26' = '2029-04-30'; 'Node.js|27' = '2030-04-30'
+    'PostgreSQL|8.0' = '2010-10-01'; 'PostgreSQL|8.1' = '2010-11-08'; 'PostgreSQL|8.2' = '2011-12-05'; 'PostgreSQL|8.3' = '2013-02-07'; 'PostgreSQL|8.4' = '2014-07-24'
+    'PostgreSQL|9.0' = '2015-10-08'; 'PostgreSQL|9.1' = '2016-10-27'; 'PostgreSQL|9.2' = '2017-11-09'; 'PostgreSQL|9.3' = '2018-11-08'; 'PostgreSQL|9.4' = '2020-02-13'
+    'PostgreSQL|9.5' = '2021-02-11'; 'PostgreSQL|9.6' = '2021-11-11'; 'PostgreSQL|10' = '2022-11-10'; 'PostgreSQL|11' = '2023-11-09'; 'PostgreSQL|12' = '2024-11-21'; 'PostgreSQL|13' = '2025-11-13'
     'PostgreSQL|14' = '2026-11-12'; 'PostgreSQL|15' = '2027-11-11'; 'PostgreSQL|16' = '2028-11-09'; 'PostgreSQL|17' = '2029-11-08'
     'PostgreSQL|18' = '2030-11-14'; 'PostgreSQL|19' = '2031-11-19'
-    'MySQL|5.5' = '2018-12-31'; 'MySQL|5.6' = '2021-02-01'; 'MySQL|5.7' = '2023-10-31'; 'MySQL|8.0' = '2026-04-30'; 'MySQL|8.4' = '2032-04-30'
+    'MySQL|5.0' = '2011-12-31'; 'MySQL|5.1' = '2013-12-31'; 'MySQL|5.5' = '2018-12-31'; 'MySQL|5.6' = '2021-02-28'; 'MySQL|5.7' = '2023-10-31'; 'MySQL|8.0' = '2026-04-30'; 'MySQL|8.4' = '2032-04-30'
     'MySQL|8.1' = '2023-10-25'; 'MySQL|8.2' = '2024-01-16'; 'MySQL|8.3' = '2024-04-30'; 'MySQL|9.0' = '2024-10-15'; 'MySQL|9.1' = '2025-01-21'
     'MySQL|9.2' = '2025-04-15'; 'MySQL|9.3' = '2025-07-22'; 'MySQL|9.4' = '2025-10-21'; 'MySQL|9.5' = '2026-01-20'; 'MySQL|9.6' = '2026-04-21'
-    'MySQL|9.7' = '2034-04-30'
+    'MySQL|9.7' = '2034-04-30'; 'MySQL|26.7' = '2026-10-20'; 'MySQL|26.10' = 'supported'
+    'MariaDB|5.1' = '2015-02-01'; 'MariaDB|5.2' = '2015-11-10'; 'MariaDB|5.3' = '2017-03-01'; 'MariaDB|5.5' = '2020-04-11'
     'MariaDB|10.0' = '2019-03-31'; 'MariaDB|10.1' = '2020-10-17'; 'MariaDB|10.2' = '2022-05-23'; 'MariaDB|10.3' = '2023-05-25'; 'MariaDB|10.4' = '2024-06-18'
     'MariaDB|10.5' = '2025-06-24'; 'MariaDB|10.6' = '2026-07-06'; 'MariaDB|10.11' = '2028-02-16'; 'MariaDB|11.4' = '2029-05-29'
     'MariaDB|10.7' = '2023-02-09'; 'MariaDB|10.8' = '2023-05-20'; 'MariaDB|10.9' = '2023-08-22'; 'MariaDB|10.10' = '2023-11-17'; 'MariaDB|11.0' = '2024-06-06'
     'MariaDB|11.1' = '2024-08-21'; 'MariaDB|11.2' = '2024-11-21'; 'MariaDB|11.3' = '2024-05-29'; 'MariaDB|11.5' = '2024-11-21'; 'MariaDB|11.6' = '2025-02-13'
     'MariaDB|11.7' = '2025-05-12'; 'MariaDB|11.8' = '2028-06-04'; 'MariaDB|12.0' = '2025-11-18'; 'MariaDB|12.1' = '2026-02-13'; 'MariaDB|12.2' = '2026-05-28'
-    'MariaDB|12.3' = '2029-06-12'
+    'MariaDB|12.3' = '2029-06-12'; 'MariaDB|13.0' = '2026-12-31'; 'MariaDB|13.1' = '2027-03-31'; 'MariaDB|13.2' = '2027-06-30'
     'Apache Tomcat|7.0' = '2021-03-31'; 'Apache Tomcat|8.0' = '2018-06-30'; 'Apache Tomcat|8.5' = '2024-03-31'; 'Apache Tomcat|10.0' = '2022-10-31'
-    'Apache Tomcat|9.0' = '2027-03-31'
-    'Apache httpd|2.0' = '2013-07-10'; 'Apache httpd|2.2' = '2018-01-01'
-    '.NET|2.1' = '2021-08-21'; '.NET|2.2' = '2019-12-23'; '.NET|3.0' = '2020-03-03'; '.NET|3.1' = '2022-12-13'; '.NET|5' = '2022-05-10'
+    'Apache Tomcat|5.0' = '2012-09-30'; 'Apache Tomcat|5.5' = '2012-09-30'; 'Apache Tomcat|6.0' = '2016-12-31'
+    'Apache Tomcat|9.0' = '2027-03-31'; 'Apache Tomcat|10.1' = 'supported'; 'Apache Tomcat|11.0' = 'supported'
+    'Apache httpd|2.0' = '2013-07-10'; 'Apache httpd|2.2' = '2018-01-01'; 'Apache httpd|2.4' = 'supported'
+    '.NET|1.0' = '2019-06-27'; '.NET|1.1' = '2019-06-27'; '.NET|2.0' = '2018-10-01'; '.NET|2.1' = '2021-08-21'; '.NET|2.2' = '2019-12-23'; '.NET|3.0' = '2020-03-03'; '.NET|3.1' = '2022-12-13'; '.NET|5' = '2022-05-10'
     '.NET|6' = '2024-11-12'; '.NET|7' = '2024-05-14'; '.NET|8' = '2026-11-10'; '.NET|9' = '2026-11-10'; '.NET|10' = '2028-11-14'
     '.NET|11' = '2028-11-14'
     '.NET Framework|4.0' = '2016-01-12'; '.NET Framework|4.5' = '2016-01-12'; '.NET Framework|4.5.1' = '2016-01-12'; '.NET Framework|4.5.2' = '2022-04-26'
-    '.NET Framework|4.6' = '2022-04-26'; '.NET Framework|4.6.1' = '2022-04-26'; '.NET Framework|3.5' = '2029-01-09'
-    'SQL Server|9' = '2016-04-12'; 'SQL Server|10' = '2019-07-09'; 'SQL Server|11' = '2022-07-12'; 'SQL Server|12' = '2024-07-09'
+    '.NET Framework|4.6' = '2022-04-26'; '.NET Framework|4.6.1' = '2022-04-26'; '.NET Framework|4.6.2' = '2027-01-12'; '.NET Framework|3.5' = '2029-01-09'
+    'SQL Server|8' = '2013-04-09'; 'SQL Server|9' = '2016-04-12'; 'SQL Server|10' = '2019-07-09'; 'SQL Server|11' = '2022-07-12'; 'SQL Server|12' = '2024-07-09'
     'SQL Server|13' = '2026-07-14'; 'SQL Server|14' = '2027-10-12'; 'SQL Server|15' = '2030-01-08'; 'SQL Server|16' = '2033-01-11'
     'SQL Server|17' = '2036-01-06'
 }
@@ -3572,14 +3598,14 @@ Function Get-HAEolBranch {
     Param ([string] $Component, [string] $Version)
     $n = @([regex]::Matches([string]$Version, '\d+') | ForEach-Object { $_.Value })
     If ($n.Count -eq 0) { return '' }
-    $major = [int]$n[0]
+    $major = 0; If (-not [int]::TryParse($n[0], [ref]$major)) { return '' }
     Switch ($Component) {
         'Node.js'    { return [string]$major }
         'SQL Server' { return [string]$major }
-        'PostgreSQL' { return [string]$major }
+        'PostgreSQL' { If ($major -ge 10) { return [string]$major } }
         '.NET'       { If ($major -ge 5) { return [string]$major }; If ($n.Count -gt 1) { return "$major.$($n[1])" }; return [string]$major }
         'Python'     { If ($major -eq 2) { return '2' } }
-        'PHP'        { If ($major -eq 5) { return '5' } }
+        'PHP'        { If ($major -lt 5) { return [string]$major } }
         '.NET Framework' { If ($n.Count -gt 2) { return "$major.$($n[1]).$($n[2])" } }
     }
     If ($n.Count -gt 1) { return "$major.$($n[1])" }
@@ -3593,9 +3619,12 @@ Function New-HAEolRow {
     $k = "$Component|$branch"
     If ($branch -and $Script:EolDates.ContainsKey($k)) {
         $date = $Script:EolDates[$k]
+        If ($date -eq 'supported') { $status = 'Supported'; $date = 'not announced' }
+    }
+    If ($date -match '^\d{4}-') {
         $left = [int]([datetime]::ParseExact($date, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture) - $Now).TotalDays
         If ($left -lt 0) { $status = 'End of life' } ElseIf ($left -le 180) { $status = 'End of life within 6 months' } Else { $status = 'Supported' }
-    } ElseIf ($Component -eq '.NET Framework' -and $branch) { $status = 'Supported'; $date = 'follows the OS lifecycle' }
+    } ElseIf (-not $date -and $Component -eq '.NET Framework' -and $branch) { $status = 'Supported'; $date = 'follows the OS lifecycle' }
     return [pscustomobject][ordered]@{ Component = $Component; Version = $Version; Branch = $branch; EndOfLife = $date; Status = $status; DaysLeft = $left; Source = $Source; Detail = $Detail }
 }
 
@@ -4394,7 +4423,7 @@ Function Test-HAEndOfLife {
     If (@($eol | Where-Object { $_.Component -in $Script:EolServerComponents }).Count) { $sev = 'High' } ElseIf ($eol.Count) { $sev = 'Medium' } ElseIf ($soon.Count) { $sev = 'Low' }
     $txt = @($eol + $soon | ForEach-Object { "$($_.Component) $($_.Version) ($(If ($_.Status -eq 'End of life') { 'since' } Else { 'on' }) $($_.EndOfLife))" })
     Add-HAFinding -ID 'HA-3201' -Category $cat -Name 'Runtimes and servers past their end of life (.NET, SQL Server, PHP, Python, Node.js, databases, Tomcat)' -Severity $sev `
-        -Result $(If ($txt.Count) { Join-HAList ($txt | Select-Object -Unique) } Else { "$(@($Inv.components).Count) component(s) checked, none past its end of life" }) `
+        -Result $(If ($txt.Count) { Join-HAList ($txt | Select-Object -Unique) } ElseIf (@($Inv.components).Count) { "$(@($Inv.components).Count) component(s) checked, none past its end of life" } Else { 'No runtime or server of the lifecycle table found' }) `
         -Recommended 'Supported versions only' `
         -Risk 'After its end of life a runtime or server receives no security fix: every new vulnerability stays open (remote code execution on a web or database server).' `
         -Recommendation 'Upgrade to a supported branch; uninstall old side-by-side runtimes (.NET, Python) no longer used by an application; document temporary exceptions with an exit date.' `
@@ -4596,6 +4625,13 @@ Function Add-HAPseudonymExtra {
     $n = 0; foreach ($v in $Map.Values) { If ($v -match '^USER-(\d+)$' -and [int]$Matches[1] -gt $n) { $n = [int]$Matches[1] } }
     $cands = @()
     If ($Sys -and $Sys.registeredOwner -and $Sys.registeredOwner -notmatch '^(Windows User|Utilisateur Windows|User|Admin|Administrator|Owner)$') { $cands += $Sys.registeredOwner }
+    # Active Directory site (often a town), serial number and asset tag: found in the client's own inventory
+    $labels = @{ 'Site Name' = 'SITE-01'; 'Serial Number' = 'SERIAL-01'; 'Asset Tag' = 'ASSET-01'; 'Description' = 'DESCRIPTION' }
+    foreach ($row in @(Get-HAVal $Sys 'overview')) {
+        If (-not $row -or -not $labels.ContainsKey([string]$row.Item)) { continue }
+        $v = ([string]$row.Value).Trim()
+        If ($v.Length -ge 4 -and -not $Map.ContainsKey($v) -and $v -notmatch '^(No Asset Tag|None|Default string|Not Specified|To be filled.*|System Serial Number|Default-First-Site-Name|0+)$') { $Map[$v] = $labels[[string]$row.Item] }
+    }
     If ($Upd) { foreach ($h in @($Upd.hotfixes)) { If ($h.InstalledBy -and $h.InstalledBy -notmatch '^(NT AUTHORITY|AUTORITE NT)\\|^S-1-') { $cands += (($h.InstalledBy -split '\\')[-1]) } } }
     $generic = @('Administrator', 'Administrateur', 'Guest', 'Invité', 'admin', 'service', 'user', 'test', 'backup', 'support', 'system', 'DefaultAccount')
     If ($Cis -and $Cis.detected) {
@@ -5434,17 +5470,27 @@ Function Invoke-HAMain {
     $Script:CollectorFailed = @{}
     $Script:OsEol = $null
 
+    # Neutral regional settings during the run: with Turkish or Thai settings, comparisons such as
+    # "WINLOGON" / "winlogon" or a search for "*" do not give the same result.
+    $thread = [System.Threading.Thread]::CurrentThread
+    $Script:UserCulture = $thread.CurrentCulture
+    $thread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
     Start-HAUi
     try { return (Invoke-HAAssessment) }
-    finally { Stop-HAUi }
+    finally { Stop-HAUi; $thread.CurrentCulture = $Script:UserCulture }
 }
 
 Function Invoke-HAAssessment {
     Show-HABanner -Subtitle 'Windows security audit'
     If (-not $Script:Ui) { Write-HAMessage -Text 'Starting HardenAudit' }
 
-    If (-not (Test-Path -LiteralPath $OutputPath)) { New-Item -Path $OutputPath -ItemType Directory -Force | Out-Null }
-    $outDir = (Resolve-Path -LiteralPath $OutputPath).Path
+    If (-not (Test-Path -LiteralPath $OutputPath)) {
+        try { New-Item -Path $OutputPath -ItemType Directory -Force -ErrorAction Stop | Out-Null }
+        catch { throw "Cannot create the output folder ${OutputPath}: $($_.Exception.Message). Use -OutputPath to choose another folder." }
+    }
+    $outDir = Resolve-Path -LiteralPath $OutputPath -ErrorAction SilentlyContinue
+    If (-not $outDir) { throw "Cannot create the output folder ${OutputPath}. Use -OutputPath to choose another folder." }
+    $outDir = $outDir.Path
 
     If ($Demo) {
         Write-HAMessage -Text 'DEMO mode: fictional data, nothing is collected on this host' -Level Warning
@@ -5628,16 +5674,23 @@ Function Invoke-HAAssessment {
     # System.Array type data; removing it for this session gives plain JSON arrays.
     If ($PSVersionTable.PSVersion.Major -lt 6) { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue }
     $json = $report | ConvertTo-Json -Depth 12 -Compress
-    $csvText = ($report.findings | Select-Object ID, Category, Name, Severity, TestResult, Result, Recommended, Risk, Recommendation, Reference, Evidence | ConvertTo-Csv -NoTypeInformation) -join "`r`n"
+    # A value collected on the host that starts with = + - @ must not become a formula in a spreadsheet
+    $csvText = ($report.findings | Select-Object ID, Category, Name, Severity, TestResult, @{ Name = 'Result'; Expression = { If ("$($_.Result)" -match '^[=+@\t\r-]') { "'" + $_.Result } Else { $_.Result } } }, Recommended, Risk, Recommendation, Reference, Evidence | ConvertTo-Csv -NoTypeInformation) -join "`r`n"
 
     $base = "hardenaudit_{0}_{1}" -f $hostLabel, $stamp
     $htmlFile = Join-Path -Path $outDir -ChildPath "$base.html"
     $csvFile  = Join-Path -Path $outDir -ChildPath "${base}_findings.csv"
     $jsonFile = Join-Path -Path $outDir -ChildPath "${base}_data.json"
 
-    New-HAHtmlReport -DataJson $json -OutFile $htmlFile
-    [System.IO.File]::WriteAllText($csvFile, $csvText, (New-Object System.Text.UTF8Encoding($true)))   # BOM for Excel
-    [System.IO.File]::WriteAllText($jsonFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+    try {
+        New-HAHtmlReport -DataJson $json -OutFile $htmlFile
+        [System.IO.File]::WriteAllText($csvFile, $csvText, (New-Object System.Text.UTF8Encoding($true)))   # BOM for Excel
+        [System.IO.File]::WriteAllText($jsonFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+    } catch {
+        # never leave a half-written report behind (disk full, folder removed...)
+        foreach ($f in @($htmlFile, $csvFile, $jsonFile)) { If (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+        throw "The report could not be written to ${outDir}: $($_.Exception.Message) No report written. Free some space or use -OutputPath."
+    }
 
     If ($Script:Ui) {
         Stop-HAStep -Note ('HTML, CSV, JSON  {0} KB' -f [int]((New-Object System.IO.FileInfo($htmlFile)).Length / 1KB))
