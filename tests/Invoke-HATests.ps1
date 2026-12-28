@@ -740,6 +740,7 @@ Assert-Equal '2027-01-12' (LcEnd 1 '19044' 'EnterpriseS') 'lifecycle: Windows 10
 Assert-Equal '2025-10-14' (LcEnd 1 '19045' 'Professional') 'lifecycle: Windows 10 22H2'
 Assert-Equal '2026-10-13' (LcEnd 1 '14393' 'EnterpriseS') 'lifecycle: Windows 10 LTSB 2016'
 Assert-Equal 'none' (LcEnd 1 '99999' 'Enterprise') 'lifecycle: unknown build has no invented date'
+Assert-Equal 'none' (LcEnd 1 '18999' 'Enterprise') 'lifecycle: unknown Windows 10 build has no invented date'
 Assert-Equal '2024-08-09' (ConvertFrom-HAInstalledOn '8/9/2024').ToString('yyyy-MM-dd') 'InstalledOn M/d/yyyy'
 Assert-Equal '2024-08-09' (ConvertFrom-HAInstalledOn ([DateTime]::new(2024, 8, 9, 12, 0, 0).ToFileTime().ToString('x'))).ToString('yyyy-MM-dd') 'InstalledOn hexadecimal FILETIME'
 Assert-True ($null -eq (ConvertFrom-HAInstalledOn '')) 'InstalledOn empty'
@@ -757,16 +758,22 @@ Assert-True (-not $leak) 'nmap parser does not resolve external entities'
 foreach ($c in @(
         @(1, '26100', 'IoTEnterpriseS', '2034-10-10'), @(1, '26100', 'EnterpriseS', '2029-10-09'), @(1, '26200', 'Enterprise', '2028-10-10'), @(1, '26200', 'Professional', '2027-10-12'),
         @(1, '26300', 'Professional', '2028-10-10'), @(1, '26300', 'Education', '2029-10-09'), @(1, '28000', 'Core', '2028-03-14'), @(1, '28000', 'Enterprise', '2029-03-13'),
+        @(1, '22000', 'Professional', '2023-10-10'), @(1, '22000', 'Enterprise', '2024-10-08'), @(1, '19044', 'Professional', '2023-06-13'), @(1, '19042', 'Education', '2023-05-09'), @(1, '17763', 'Core', '2020-11-10'),
+        @(1, '26200', 'ProfessionalEducation', '2027-10-12'), @(1, '26100', 'IoTEnterpriseSK', '2034-10-10'), @(3, '26200', 'ServerRdsh', '2028-10-10'),
+        @(3, '17763', 'ServerStandard', '2029-01-09'), @(3, '17763', 'ServerDatacenterACor', '2020-11-10'), @(3, '19042', 'ServerStandardACor', '2022-08-09'),
         @(3, '26100', 'ServerStandard', '2034-11-14'), @(3, '25398', 'ServerDatacenterACor', '2026-05-12'))) {
     Assert-Equal $c[3] (LcEnd $c[0] $c[1] $c[2]) "lifecycle: build $($c[1]) $($c[2])"
 }
 foreach ($c in @(
         @('PHP', '8.5.1', '2029-12-31'), @('Python', '3.14.2', '2030-10-31'), @('Node.js', '26.1.0', '2029-04-30'), @('Node.js', '25.2.0', '2026-06-01'), @('PostgreSQL', '18.1', '2030-11-14'),
         @('MySQL', '9.6.0', '2026-04-21'), @('MySQL', '9.7.1', '2034-04-30'), @('MariaDB', '11.8.3', '2028-06-04'), @('MariaDB', '10.10.7', '2023-11-17'), @('Apache Tomcat', '9.0.100', '2027-03-31'),
+        @('PHP', '5.3.29', '2014-08-14'), @('PHP', '5.6.40', '2018-12-31'), @('Python', '3.4.10', '2019-03-18'), @('Python', '3.10.11', '2026-10-01'), @('Node.js', '8.17.0', '2019-12-31'),
+        @('PostgreSQL', '9.4.26', '2020-02-13'), @('PostgreSQL', '9.6.24', '2021-11-11'), @('MySQL', '26.7.1', '2026-10-20'), @('MariaDB', '5.5.68', '2020-04-11'), @('Apache Tomcat', '10.1.40', 'not announced'),
+        @('Apache httpd', '2.4.66', 'not announced'), @('.NET Framework', '4.6.2', '2027-01-12'), @('.NET Framework', '4.8', 'follows the OS lifecycle'), @('PHP', '99999999999.1', ''),
         @('SQL Server', '17.0.1000', '2036-01-06'), @('.NET', '11.0.0', '2028-11-14'))) {
     Assert-Equal $c[2] (New-HAEolRow -Component $c[0] -Version $c[1] -Source 't').EndOfLife "end of life: $($c[0]) $($c[1])"
 }
-foreach ($d in $Script:EolDates.Values) { If ($d -notmatch '^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$') { Assert-True $false "end of life table: bad date $d" } }
+foreach ($d in $Script:EolDates.Values) { If ($d -ne 'supported' -and $d -notmatch '^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$') { Assert-True $false "end of life table: bad date $d" } }
 foreach ($c in @(
         @('9WZDNCRFJ3TJ-4DF9E0F8.Netflix', 'Store app'), @('9NBLGGH4NNS1-Microsoft.DesktopAppInstaller', 'Store app'),
         @('Realtek Semiconductor Corp. driver update for Realtek(R) High Definition Audio', 'Driver'), @('Intel Corporation Driver Update (30.0.101.1191)', 'Driver'), @('Intel - net - 12.19.1.37', 'Driver'),
@@ -1055,7 +1062,7 @@ Start-Scenario 'S6 pseudonymization'
 $r6 = Invoke-Scenario -State (New-WeakState) -Name 's6' -Pseudo
 $d6 = Test-Outputs $r6
 $all = [System.IO.File]::ReadAllText($r6.Html) + [System.IO.File]::ReadAllText($r6.Json) + [System.IO.File]::ReadAllText($r6.Csv)
-foreach ($secret in @('WKS-TEST-01', 'jdoe', 'CORPTEST', 'corptest.local', 'GG-Helpdesk', 'GG-Finance-RW', 'tempuser', 'auditor1', 'Jean Dupont', 'mdupont', 'svc-intranet', 'PC-COMPTA-07', 'SRV-WEB-02')) {
+foreach ($secret in @('WKS-TEST-01', 'jdoe', 'CORPTEST', 'corptest.local', 'GG-Helpdesk', 'GG-Finance-RW', 'tempuser', 'auditor1', 'TN-TU01-Site', 'VMware-42 1a 96', 'Jean Dupont', 'mdupont', 'svc-intranet', 'PC-COMPTA-07', 'SRV-WEB-02')) {
     Assert-True ($all -notmatch [regex]::Escape($secret)) "pseudonymized outputs do not contain '$secret'"
 }
 Assert-True ($r6.Html -match 'HOST-01') 'file name uses the pseudonym'
@@ -1218,6 +1225,48 @@ If ($env:OS -eq 'Windows_NT') {
 }
 
 # ---- S7 demo mode ------------------------------------------------------------
+Start-Scenario 'S15 odd data and regional settings'
+# Names with markup, formulas, unusual characters; missing or impossible values; the result must be the
+# same with every regional setting, and one odd value must not stop a category.
+Function New-OddState {
+    $m = New-WeakState
+    $m.Users += @((New-User $Xss 1100 $true 100 500 $true), (New-User '=HYPERLINK("http://x","y")' 1101 $true 100 500 $true), (New-User ([string][char]0x202E + 'nimda') 1102 $true 1 1 $true), (New-User ("a`tb`nc" + [char]0xD83D) 1103 $true 90 90 $true))
+    $u = New-User 'epoch' 1104 $true 0 0 $false; $u.LastLogon = [datetime]'0001-01-01'; $u.PasswordLastSet = [datetime]'0001-01-01'; $m.Users += $u
+    $m.Admins += @((New-Member $null $null $null 'S-1-5-21-9-9-9-9'))
+    $m.Processes += @((New-Proc 0 $null $null)); $m.Tcp += @((New-Ep $null 80 $null), (New-Ep 'fe80::1%12' 1 0))
+    $m.Shares += @([pscustomobject]@{ Name = 'NoPath'; Path = $null; Description = $null; Special = $null; ShareType = $null })
+    $m.Services += @((New-Svc 'q' 'q' 'Running' 1 '"C:\unterminated quote\x.exe -a'), (New-Svc 'e' $null 'Running' 1 ''))
+    $m.Uninstall[$UninstallX64] += @((New-Sw @{ DisplayName = '7-Zip'; DisplayVersion = '99999999999999999999.1' }), (New-Sw @{ DisplayName = 'WINRAR 5.0'; DisplayVersion = '5.0'; InstallDate = '20269999' })
+        (New-Sw @{ DisplayName = 'Microsoft Office LTSC Professional Plus 2021 - fr-fr'; DisplayVersion = '16.0.14332.20000' }), (New-Sw @{ DisplayName = 'PostgreSQL 9.6'; DisplayVersion = '9.6.24-1' }))
+    $m.GpXml = '<broken><'
+    return $m
+}
+$ref = $null; $cul = [System.Threading.Thread]::CurrentThread.CurrentCulture
+try {
+    foreach ($n in 'en-US', 'fr-FR', 'tr-TR', 'th-TH', 'ar-SA') {
+        [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo($n)
+        $r = Invoke-Scenario -State (New-OddState) -Name "s15-$n"; $null = Test-Outputs $r
+        Assert-Equal $n ([System.Threading.Thread]::CurrentThread.CurrentCulture.Name) 'regional settings of the user restored'
+        Assert-True (@($Script:Errors | Where-Object { $_.Message -match 'incomplete' }).Count -eq 0) "$n`: no category stopped by an odd value"
+        $sig = ($Script:Findings | ForEach-Object { "$($_.ID) $($_.Severity) $($_.Result)" }) -join "`n"
+        If ($n -eq 'en-US') { $ref = $sig } Else { Assert-True ($sig -ceq $ref) "$n`: same findings as en-US" }
+    }
+} finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $cul }
+Assert-True ((Get-TF 'HA-1006').Result -notmatch 'epoch') 'a password date of year 1 is not an age'
+Assert-Sev 'HA-3105' 'High'
+Assert-True ((Get-TF 'HA-3105').Result -match '2021') 'Office 2021 is past its end of support'
+Assert-True ((Get-TF 'HA-3108').Result -match 'WINRAR 5\.0') 'software rules ignore the case'
+Assert-True ((Get-TF 'HA-3201').Result -match 'PostgreSQL 9\.6\.24-1 \(since 2021-11-11\)') 'end-of-life date of the exact branch'
+$m = New-HardenedState; $m.Users += @((New-User '=1+1' 1100 $true 100 500 $true)); $r = Invoke-Scenario -State $m -Name 's15-csv'; $null = Test-Outputs $r
+Assert-True (@(Import-Csv -LiteralPath $r.Csv | Where-Object { $_.Result -match '^[=+@-]' }).Count -eq 0) 'no spreadsheet formula in the CSV'
+$bad = Join-Path -Path $OutRoot -ChildPath 'not-a-folder'; [System.IO.File]::WriteAllText($bad, 'x'); $msg = ''
+$Script:M = New-HardenedState; $Script:OutputPath = Join-Path -Path $bad -ChildPath 'x'; try { $null = Invoke-HAMain 6>$null 3>$null } catch { $msg = $_.Exception.Message }
+Assert-True ($msg -match 'Cannot create the output folder') 'clear message when the output folder cannot be created'
+# Extended Security Updates that ended no longer protect the host
+$Script:Findings.Clear(); Test-HAUpdates -Inv $null -Sys @{ productType = 3; build = '9600'; editionId = 'ServerStandard' } -Esu @('Windows Server 2012 R2, ESU Year 3') -ErrorAction SilentlyContinue
+Assert-Sev 'HA-6006' 'High'
+Assert-True ((Get-TF 'HA-6006').Result -match 'ended too, on 2026-10-13') 'end of the ESU programme reported'
+
 Start-Scenario 'S7 demo'
 $Script:OutputPath = Join-Path -Path $OutRoot -ChildPath 's7'
 $Script:Demo = [switch]$true; $Script:Pseudonymize = [switch]$false
