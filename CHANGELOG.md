@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.2
+
+Fixed
+- End-of-life dates checked one by one: Windows 10 and 11 21H2 by edition, Pro Education, Enterprise multi-session, Python 3.5 and 3.10, PHP 5, PostgreSQL 9, MySQL 5.6.
+- Office 2021 and LTSC 2021 are reported as end of support (13 October 2026).
+- An Extended Security Updates licence no longer counts once the program itself has ended (Server 2012 and 2012 R2).
+- Same results with every regional setting (Turkish and Thai gave differences).
+- One very long version number stopped the "Installed software" checks.
+- CIS view: the catalogue was not loaded when only one list matches the host.
+- `Run-HardenAudit.cmd -NtfsPaths D:\A,D:\B` now reads both folders.
+- `-Pseudonymize`: Active Directory site, serial number and asset tag are replaced too.
+- Full disk or bad output folder: clear error instead of a broken report.
+- Report: readable severity badges in the light theme, no spreadsheet formula in the CSV files.
+
+Added
+- End-of-life dates: Windows Server Semi-Annual Channel, .NET Framework 4.6.2, .NET Core 1 and 2.0, older PHP, Python, Node.js, PostgreSQL and MariaDB, MariaDB 13, MySQL 26.
+- Test scenario S15: odd data and five regional settings.
+
 ## 1.1.1
 
 Wrong results fixed:
