@@ -67,7 +67,8 @@ If ($FindingList) {
 }
 If ($Pseudonymize)    { $params.Pseudonymize = $true }
 If ($EmitCanaryEvent) { $params.EmitCanaryEvent = $true }
-If ($NtfsPaths.Count) { $params.NtfsPaths = $NtfsPaths }
+# Started from Run-HardenAudit.cmd, "D:\A,D:\B" arrives as one string: split it, unless that folder exists.
+If ($NtfsPaths.Count) { $params.NtfsPaths = @($NtfsPaths | ForEach-Object { If ($_ -match ',' -and -not (Test-Path -LiteralPath $_)) { $_ -split ',' } Else { $_ } } | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }) }
 If ($NmapXml) {
     If (-not (Test-Path -LiteralPath $NmapXml -PathType Leaf)) { Write-Host "nmap XML file not found: $NmapXml" -ForegroundColor Red; exit 1 }
     $params.NmapXml = (Resolve-Path -LiteralPath $NmapXml).Path
